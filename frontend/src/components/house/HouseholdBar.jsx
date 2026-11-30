@@ -19,6 +19,7 @@ function HouseholdBar({
   onSelect,
   onUpdated,
   onDeleted,
+  onMembersChanged,
   disabled = false,
   showManageLink = true,
 }) {
@@ -160,6 +161,7 @@ function HouseholdBar({
         <EditHouseholdDialog
           household={activeHousehold}
           onSaved={onUpdated}
+          onMembersChanged={onMembersChanged}
           onClose={() => setDialog(null)}
         />
       )}

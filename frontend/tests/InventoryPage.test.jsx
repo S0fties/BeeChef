@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import InventoryPage from '../src/pages/InventoryPage.jsx'
 
@@ -509,15 +510,20 @@ describe('InventoryPage UI and API integration', () => {
     const fetchMock = mockFetchImplementation(state, households)
     vi.stubGlobal('fetch', fetchMock)
 
-    render(<InventoryPage />)
+    // The household dropdown links to /household, so it needs a router.
+    render(
+      <MemoryRouter>
+        <InventoryPage />
+      </MemoryRouter>,
+    )
 
     await waitFor(() => {
       expect(screen.getByText('Tomatoes')).toBeInTheDocument()
     })
     expect(screen.queryByText('Milk')).not.toBeInTheDocument()
 
-    const select = screen.getByLabelText('Select household')
-    await user.selectOptions(select, '20')
+    await user.click(screen.getByRole('button', { name: 'Choose household' }))
+    await user.click(screen.getByRole('option', { name: /Summer Flat/ }))
 
     await waitFor(() => {
       expect(screen.getByText('Milk')).toBeInTheDocument()

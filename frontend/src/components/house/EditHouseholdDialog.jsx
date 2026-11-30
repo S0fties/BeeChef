@@ -16,7 +16,7 @@ const memberCount = (count) => `${count} ${count === 1 ? 'member' : 'members'}`
  * members) and "Add member" (invite accepted friends). Members are loaded once
  * and kept while the admin moves between the two steps.
  */
-function EditHouseholdDialog({ household, onSaved, onClose }) {
+function EditHouseholdDialog({ household, onSaved, onClose, onMembersChanged }) {
   const [view, setView] = useState('edit')
 
   const [name, setName] = useState(household.name)
@@ -75,6 +75,7 @@ function EditHouseholdDialog({ household, onSaved, onClose }) {
     try {
       await api.removeHouseholdMember(household.id, member.user_id)
       setMembers((current) => current.filter((item) => item.user_id !== member.user_id))
+      onMembersChanged?.()
     } catch (err) {
       setMembersError(err?.message || 'Could not remove the member. Please try again.')
     } finally {

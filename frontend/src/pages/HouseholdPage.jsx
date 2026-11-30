@@ -1,111 +1,30 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, LoaderCircle } from 'lucide-react'
 import CreateHouseForm from '../components/house/CreateHouseForm.jsx'
-import HouseDetailsCard from '../components/house/HouseDetailsCard.jsx'
-import HouseMembersList from '../components/house/HouseMembersList.jsx'
-import HouseSwitcher from '../components/house/HouseSwitcher.jsx'
-import InviteFriendsPanel from '../components/house/InviteFriendsPanel.jsx'
+import HouseholdBar from '../components/house/HouseholdBar.jsx'
+import HouseholdMembersCard from '../components/house/HouseholdMembersCard.jsx'
 import PendingInvitations from '../components/house/PendingInvitations.jsx'
-import { api } from '../services/api'
+import { useHouseholds } from '../hooks/useHouseholds'
 
+/**
+ * My Houses (reached from Profile): the same household bar as Inventory, the
+ * members of the active house, and the create / join flows. The active house
+ * is shared with Inventory through useHouseholds.
+ */
 function HouseholdPage() {
-  const [households, setHouseholds] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
-  const [reloadKey, setReloadKey] = useState(0)
-  const [selectedId, setSelectedId] = useState(null)
-
-  // Members are stored together with the house they belong to. While the
-  // selected house differs from membersState.householdId, members are loading.
-  const [membersState, setMembersState] = useState({
-    householdId: null,
-    members: [],
-    error: '',
-  })
-
-  // Fall back to the first house when nothing (or a deleted house) is selected.
-  const selectedHouse =
-    households.find((household) => household.id === selectedId) ?? households[0] ?? null
-  const selectedHouseId = selectedHouse?.id ?? null
-
-  useEffect(() => {
-    let ignore = false
-    api
-      .listHouseholds()
-      .then((data) => {
-        if (ignore) return
-        setHouseholds(data)
-        setLoadError('')
-      })
-      .catch((err) => {
-        if (!ignore) setLoadError(err?.message || 'Could not load your houses.')
-      })
-      .finally(() => {
-        if (!ignore) setLoading(false)
-      })
-    return () => {
-      ignore = true
-    }
-  }, [reloadKey])
-
-  useEffect(() => {
-    if (selectedHouseId === null) return undefined
-    let ignore = false
-    api
-      .listHouseholdMembers(selectedHouseId)
-      .then((members) => {
-        if (!ignore) setMembersState({ householdId: selectedHouseId, members, error: '' })
-      })
-      .catch((err) => {
-        if (ignore) return
-        setMembersState({
-          householdId: selectedHouseId,
-          members: [],
-          error: err?.message || 'Could not load the members.',
-        })
-      })
-    return () => {
-      ignore = true
-    }
-  }, [selectedHouseId])
-
-  const membersLoading = selectedHouseId !== null && membersState.householdId !== selectedHouseId
-  const memberIds = membersLoading
-    ? null
-    : new Set(membersState.members.map((member) => member.user_id))
-
-  const handleRetry = () => {
-    setLoading(true)
-    setLoadError('')
-    setReloadKey((key) => key + 1)
-  }
-
-  // Used for both a freshly created house and one joined through an invitation.
-  const addAndSelect = (household) => {
-    setHouseholds((current) =>
-      current.some((item) => item.id === household.id) ? current : [...current, household],
-    )
-    setSelectedId(household.id)
-  }
-
-  const handleRenamed = (updated) => {
-    setHouseholds((current) =>
-      current.map((household) => (household.id === updated.id ? updated : household)),
-    )
-  }
-
-  const handleDeleted = (householdId) => {
-    setHouseholds((current) => current.filter((household) => household.id !== householdId))
-    setSelectedId(null)
-  }
-
-  const handleMemberRemoved = (userId) => {
-    setMembersState((current) => ({
-      ...current,
-      members: current.members.filter((member) => member.user_id !== userId),
-    }))
-  }
+  const {
+    households,
+    activeHousehold,
+    loading,
+    error,
+    reload,
+    selectHousehold,
+    addHousehold,
+    updateHousehold,
+    removeHousehold,
+  } = useHouseholds()
+  const [membersRefreshKey, setMembersRefreshKey] = useState(0)
 
   return (
     <section className="w-full space-y-6">
@@ -129,17 +48,17 @@ function HouseholdPage() {
         <div className="flex justify-center py-12 text-[#52704d]">
           <LoaderCircle aria-label="Loading houses" size={26} className="animate-spin" />
         </div>
-      ) : loadError ? (
+      ) : error ? (
         <div className="space-y-3">
           <p
             role="alert"
             className="m-0 rounded-xl bg-[#fff1ed] px-4 py-3 text-sm text-[#a33d2c]"
           >
-            {loadError}
+            {error}
           </p>
           <button
             type="button"
-            onClick={handleRetry}
+            onClick={reload}
             className="rounded-lg bg-[#253b2d] px-4 py-2 text-sm text-white transition-opacity hover:opacity-90"
           >
             Try again
@@ -147,36 +66,21 @@ function HouseholdPage() {
         </div>
       ) : (
         <>
-          {selectedHouse ? (
+          {activeHousehold ? (
             <div className="space-y-4">
-              <HouseSwitcher
+              <HouseholdBar
                 households={households}
-                selectedId={selectedHouse.id}
-                onSelect={setSelectedId}
+                activeHousehold={activeHousehold}
+                onSelect={selectHousehold}
+                onUpdated={updateHousehold}
+                onDeleted={removeHousehold}
+                onMembersChanged={() => setMembersRefreshKey((key) => key + 1)}
+                showManageLink={false}
               />
-              <HouseDetailsCard
-                key={selectedHouse.id}
-                household={selectedHouse}
-                onRenamed={handleRenamed}
-                onDeleted={handleDeleted}
+              <HouseholdMembersCard
+                household={activeHousehold}
+                refreshKey={membersRefreshKey}
               />
-              <div className="grid items-start gap-4 md:grid-cols-2">
-                <HouseMembersList
-                  key={`members-${selectedHouse.id}`}
-                  household={selectedHouse}
-                  members={membersState.members}
-                  loading={membersLoading}
-                  error={membersLoading ? '' : membersState.error}
-                  onRemoved={handleMemberRemoved}
-                />
-                {selectedHouse.role === 'owner' && (
-                  <InviteFriendsPanel
-                    key={`invite-${selectedHouse.id}`}
-                    household={selectedHouse}
-                    memberIds={memberIds}
-                  />
-                )}
-              </div>
             </div>
           ) : (
             <p className="m-0 rounded-2xl bg-[#edf2e8] px-4 py-3 text-sm font-medium text-[#36583b]">
@@ -185,8 +89,8 @@ function HouseholdPage() {
           )}
 
           <div className="grid items-start gap-4 md:grid-cols-2">
-            <CreateHouseForm onCreated={addAndSelect} />
-            <PendingInvitations onJoined={addAndSelect} />
+            <CreateHouseForm onCreated={addHousehold} />
+            <PendingInvitations onJoined={addHousehold} />
           </div>
         </>
       )}
