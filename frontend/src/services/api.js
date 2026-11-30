@@ -56,4 +56,35 @@ export const api = {
   declineFriendRequest: (requestId) => request(`/api/v1/friends/requests/${requestId}/decline`, {
     method: "POST",
   }),
+
+  // Households. Rename, delete, invite and member removal are owner-only;
+  // the backend answers 403 for members and 404 for non-members.
+  listHouseholds: ()          => request("/api/v1/households"),
+  createHousehold: (body)     => request("/api/v1/households", { method: "POST", body }),
+  getHousehold: (householdId) => request(`/api/v1/households/${householdId}`),
+  updateHousehold: (householdId, body) => request(`/api/v1/households/${householdId}`, {
+    method: "PATCH",
+    body,
+  }),
+  deleteHousehold: (householdId) => request(`/api/v1/households/${householdId}`, {
+    method: "DELETE",
+  }),
+  listHouseholdMembers: (householdId) => request(`/api/v1/households/${householdId}/members`),
+  removeHouseholdMember: (householdId, userId) => request(
+    `/api/v1/households/${householdId}/members/${userId}`,
+    { method: "DELETE" },
+  ),
+  inviteToHousehold: (householdId, friendUserId) => request(
+    `/api/v1/households/${householdId}/invitations`,
+    { method: "POST", body: { friend_user_id: friendUserId } },
+  ),
+
+  // Invitations received by the current user. Accepting one is how a user joins a household.
+  listInvitations: ()                => request("/api/v1/invitations"),
+  acceptInvitation: (invitationId)   => request(`/api/v1/invitations/${invitationId}/accept`, {
+    method: "POST",
+  }),
+  declineInvitation: (invitationId)  => request(`/api/v1/invitations/${invitationId}/decline`, {
+    method: "POST",
+  }),
 };
