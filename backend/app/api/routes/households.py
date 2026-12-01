@@ -9,7 +9,12 @@ from app.api.household_deps import get_household_membership, require_owner
 from app.db.session import get_db
 from app.models.household_member import HouseholdMember
 from app.models.user import User
-from app.schemas.household import HouseholdCreate, HouseholdRead, HouseholdUpdate
+from app.schemas.household import (
+    HouseholdCreate,
+    HouseholdMemberRead,
+    HouseholdRead,
+    HouseholdUpdate,
+)
 from app.schemas.invitation import InvitationCreate, InvitationRead
 from app.services import household_service, invitation_service
 from app.services.friend_service import FriendService
@@ -57,6 +62,26 @@ def delete_household(
     db: Session = Depends(get_db),
 ):
     household_service.delete_household(db, membership)
+
+
+@router.get("/{household_id}/members", response_model=list[HouseholdMemberRead])
+def list_household_members(
+    membership: HouseholdMember = Depends(get_household_membership),
+    db: Session = Depends(get_db),
+):
+    return household_service.list_members(db, membership)
+
+
+@router.delete(
+    "/{household_id}/members/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_household_member(
+    user_id: int,
+    membership: HouseholdMember = Depends(require_owner),
+    db: Session = Depends(get_db),
+):
+    household_service.remove_member(db, membership, user_id)
 
 
 @router.post(

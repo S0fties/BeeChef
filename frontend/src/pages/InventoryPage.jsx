@@ -17,15 +17,16 @@ import {
   createInventoryEntry,
   deleteInventoryEntry,
   fetchInventoryEntries,
-  fetchUserHouseholds,
   formatCategoryLabel,
   updateInventoryEntry,
 } from '../api/inventory.js'
+import HouseholdBar from '../components/house/HouseholdBar.jsx'
 import DeleteInventoryModal from '../components/inventory/DeleteInventoryModal.jsx'
 import EditInventoryModal from '../components/inventory/EditInventoryModal.jsx'
 import InventoryEditor from '../components/inventory/InventoryEditor.jsx'
 import InventoryItemCard from '../components/inventory/InventoryItemCard.jsx'
 import ReceiptScanModal from '../components/inventory/ReceiptScanModal.jsx'
+import { useHouseholds } from '../hooks/useHouseholds'
 
 const TYPE_TABS = [
   { id: 'all', label: 'All Items' },
@@ -81,31 +82,27 @@ function buildEntryGroups(entriesList, groupByMode) {
     .map((group) => ({ ...group, entries: sortEntriesForDisplay(group.entries) }))
 }
 
-async function fetchHouseholdAndInventory(preferredHouseholdId = null) {
-  const householdList = await fetchUserHouseholds()
-  const normalizedHouseholds = Array.isArray(householdList) ? householdList : []
-  let resolvedId = null
-  if (normalizedHouseholds.length > 0) {
-    const hasPreferred =
-      preferredHouseholdId !== null &&
-      normalizedHouseholds.some((h) => h.id === preferredHouseholdId)
-    resolvedId = hasPreferred ? preferredHouseholdId : normalizedHouseholds[0].id
-  }
-  const entryList = await fetchInventoryEntries(
-    resolvedId !== null ? { household_id: resolvedId } : {},
-  )
-  return {
-    households: normalizedHouseholds,
-    householdId: resolvedId,
-    entries: Array.isArray(entryList) ? entryList : [],
-  }
-}
-
 function InventoryPage() {
+  // The household list and the active household come from the shared hook, so
+  // Inventory opens the house the user worked in last (also used by My Houses).
+  const {
+    households,
+    activeHousehold,
+    loading: householdsLoading,
+    error: householdsError,
+    reload: reloadHouseholds,
+    selectHousehold,
+    addHousehold,
+    updateHousehold,
+    removeHousehold,
+  } = useHouseholds()
+  const activeHouseholdId = activeHousehold?.id ?? null
+
   const [entries, setEntries] = useState([])
-  const [households, setHouseholds] = useState([])
-  const [activeHouseholdId, setActiveHouseholdId] = useState(null)
-  const [loading, setLoading] = useState(true)
+  // Which household the current `entries` belong to. While it differs from the
+  // active household, the inventory of the newly selected house is loading.
+  const [loadedHouseholdId, setLoadedHouseholdId] = useState(null)
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
   const [newHouseholdName, setNewHouseholdName] = useState('')
   const [creatingHousehold, setCreatingHousehold] = useState(false)
@@ -123,70 +120,58 @@ function InventoryPage() {
   const [deletingEntry, setDeletingEntry] = useState(null)
   const [isScanOpen, setIsScanOpen] = useState(false)
 
-  const loadInventory = useCallback(
-    async (preferredHouseholdId = activeHouseholdId) => {
-      try {
-        const {
-          households: nextHouseholds,
-          householdId,
-          entries: nextEntries,
-        } = await fetchHouseholdAndInventory(preferredHouseholdId)
-        setHouseholds(nextHouseholds)
-        setActiveHouseholdId(householdId)
-        setEntries(nextEntries)
-        setError('')
-      } catch (err) {
-        setError(err.message || 'Could not load household inventory')
-      } finally {
-        setLoading(false)
-      }
-    },
-    [activeHouseholdId],
-  )
+  const loading =
+    householdsLoading ||
+    refreshing ||
+    (activeHouseholdId !== null && loadedHouseholdId !== activeHouseholdId)
 
+  const loadInventory = useCallback(async (householdId) => {
+    if (householdId === null) return
+    try {
+      const data = await fetchInventoryEntries({ household_id: householdId })
+      setEntries(Array.isArray(data) ? data : [])
+      setError('')
+    } catch (err) {
+      setError(err.message || 'Could not load household inventory')
+    } finally {
+      setLoadedHouseholdId(householdId)
+    }
+  }, [])
+
+  // Load the inventory whenever the active household changes.
   useEffect(() => {
+    if (activeHouseholdId === null) return undefined
     let active = true
-    fetchHouseholdAndInventory()
-      .then(({ households: nextHouseholds, householdId, entries: nextEntries }) => {
+    fetchInventoryEntries({ household_id: activeHouseholdId })
+      .then((data) => {
         if (!active) return
-        setHouseholds(nextHouseholds)
-        setActiveHouseholdId(householdId)
-        setEntries(nextEntries)
+        setEntries(Array.isArray(data) ? data : [])
         setError('')
       })
       .catch((err) => {
-        if (!active) return
-        setError(err.message || 'Could not load household inventory')
+        if (active) setError(err.message || 'Could not load household inventory')
       })
       .finally(() => {
-        if (active) {
-          setLoading(false)
-        }
+        if (active) setLoadedHouseholdId(activeHouseholdId)
       })
     return () => {
       active = false
     }
-  }, [])
+  }, [activeHouseholdId])
 
   const handleRefresh = async () => {
-    setLoading(true)
-    await loadInventory(activeHouseholdId)
+    setRefreshing(true)
+    try {
+      await Promise.all([reloadHouseholds(), loadInventory(activeHouseholdId)])
+    } finally {
+      setRefreshing(false)
+    }
   }
 
-  const handleSelectHousehold = async (e) => {
-    const nextId = Number(e.target.value)
-    setActiveHouseholdId(nextId)
+  const handleSelectHousehold = (householdId) => {
     setIsEditMode(false)
-    setLoading(true)
     setError('')
-    try {
-      const data = await fetchInventoryEntries({ household_id: nextId })
-      setEntries(Array.isArray(data) ? data : [])
-    } catch (err) {
-      setError(err.message || 'Could not load household inventory')
-    } finally {
-      setLoading(false)
-    }
+    selectHousehold(householdId)
   }
 
   const handleCreateHousehold = async (e) => {
@@ -198,10 +183,8 @@ function InventoryPage() {
         name: newHouseholdName.trim() || 'My Household',
       })
       setNewHouseholdName('')
-      setHouseholds([created])
-      setActiveHouseholdId(created.id)
-      const data = await fetchInventoryEntries({ household_id: created.id })
-      setEntries(Array.isArray(data) ? data : [])
+      setEntries([])
+      addHousehold(created)
     } catch (err) {
       setError(err.message || 'Could not create household')
     } finally {
@@ -309,12 +292,23 @@ function InventoryPage() {
     [entries],
   )
 
-  const hasNoHousehold = !loading && households.length === 0 && entries.length === 0
-  const activeHousehold =
-    households.find((h) => h.id === activeHouseholdId) || households[0] || null
+  const hasNoHousehold = !householdsLoading && households.length === 0
+  const shownError = householdsError || error
 
   return (
     <section className="w-full space-y-6">
+      {/* Active household: switch, edit and delete (UI-03) */}
+      {activeHousehold && (
+        <HouseholdBar
+          households={households}
+          activeHousehold={activeHousehold}
+          onSelect={handleSelectHousehold}
+          onUpdated={updateHousehold}
+          onDeleted={removeHousehold}
+          disabled={isEditMode}
+        />
+      )}
+
       {/* Page Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
@@ -324,33 +318,6 @@ function InventoryPage() {
           <p className="m-0 mt-1 text-sm text-[#636b5f]">
             Manage your household pantry ingredients and kitchen appliances
           </p>
-          {households.length === 1 && activeHousehold && (
-            <div className="mt-2 inline-flex items-center gap-2 rounded-full border border-[#dce4d5] bg-[#f4f7f0] px-3 py-1 text-xs font-medium text-[#253b2d]">
-              <Home className="h-3.5 w-3.5 text-[#36583b]" aria-hidden="true" />
-              <span>{activeHousehold.name}</span>
-              <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#5d6659]">
-                {activeHousehold.role}
-              </span>
-            </div>
-          )}
-          {households.length > 1 && (
-            <div className="mt-2 flex items-center gap-2">
-              <Home className="h-4 w-4 text-[#36583b]" aria-hidden="true" />
-              <select
-                aria-label="Select household"
-                value={activeHouseholdId ?? ''}
-                onChange={handleSelectHousehold}
-                disabled={isEditMode}
-                className="rounded-xl border border-[#d8dfd2] bg-white px-3 py-1.5 text-xs font-semibold text-[#253b2d] focus:border-[#36583b] focus:outline-none disabled:opacity-60"
-              >
-                {households.map((household) => (
-                  <option key={household.id} value={household.id}>
-                    {household.name} ({household.role})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
         </div>
 
         {!isEditMode && (
@@ -412,12 +379,12 @@ function InventoryPage() {
       )}
 
       {/* Error Alert */}
-      {error && (
+      {shownError && (
         <div
           role="alert"
           className="rounded-2xl border border-[#f5c2c0] bg-[#fdf2f2] px-4 py-3 text-sm font-medium text-[#b42318]"
         >
-          {error}
+          {shownError}
         </div>
       )}
 

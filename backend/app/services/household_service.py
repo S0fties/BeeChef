@@ -1,13 +1,18 @@
 """Service layer for household operations."""
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.orm import Session
 
 from app.models.household import Household
 from app.models.household_member import HouseholdMember, HouseholdRole
 from app.models.user import User
-from app.schemas.household import HouseholdCreate, HouseholdRead, HouseholdUpdate
+from app.schemas.household import (
+    HouseholdCreate,
+    HouseholdMemberRead,
+    HouseholdRead,
+    HouseholdUpdate,
+)
 
 
 def _to_read(household: Household, role: HouseholdRole) -> HouseholdRead:
@@ -90,4 +95,50 @@ def delete_household(db: Session, membership: HouseholdMember) -> None:
     """Delete the household; dependent rows are removed by database cascades."""
     household = db.get(Household, membership.household_id)
     db.delete(household)
+    db.commit()
+
+
+def list_members(db: Session, membership: HouseholdMember) -> list[HouseholdMemberRead]:
+    """Return the members of an authorized household, owner first then by join order."""
+    # Membership ids grow with every insert, so ordering by id is the join order.
+    owner_first = case((HouseholdMember.role == HouseholdRole.OWNER, 0), else_=1)
+    rows = db.execute(
+        select(User, HouseholdMember.role)
+        .join(HouseholdMember, HouseholdMember.user_id == User.id)
+        .where(HouseholdMember.household_id == membership.household_id)
+        .order_by(owner_first, HouseholdMember.id.asc())
+    ).all()
+    return [
+        HouseholdMemberRead(
+            user_id=user.id,
+            user_name=user.user_name,
+            name=user.name,
+            surname=user.surname,
+            role=role,
+        )
+        for user, role in rows
+    ]
+
+
+def remove_member(db: Session, membership: HouseholdMember, user_id: int) -> None:
+    """Remove a user from the owner's household.
+
+    The owner cannot remove themselves: a household must always keep its owner,
+    and deleting the whole household is a separate, explicit operation.
+    """
+    if user_id == membership.user_id:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "The household owner cannot be removed"
+        )
+
+    target = db.scalar(
+        select(HouseholdMember).where(
+            HouseholdMember.household_id == membership.household_id,
+            HouseholdMember.user_id == user_id,
+        )
+    )
+    if target is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
+
+    db.delete(target)
     db.commit()

@@ -40,3 +40,16 @@ class HouseholdRead(BaseModel):
     name: str
     created_at: datetime
     role: HouseholdRole
+
+
+class HouseholdMemberRead(BaseModel):
+    """One member of a household as shown to the other members.
+
+    Only public profile fields are exposed; the email address stays private.
+    """
+
+    user_id: int
+    user_name: str
+    name: str
+    surname: str
+    role: HouseholdRole
