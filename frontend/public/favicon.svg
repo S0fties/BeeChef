@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="BeeChef logo">
+  <rect width="512" height="512" rx="112" fill="#36583b" />
+  <polygon
+    points="256,72 415,164 415,348 256,440 97,348 97,164"
+    fill="none"
+    stroke="#d4a017"
+    stroke-width="20"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M176 266c-22 0-40-18-40-40 0-20 15-37 34-40 9-33 40-56 76-56h20c36 0 67 23 76 56 19 3 34 20 34 40 0 22-18 40-40 40v48c0 13-11 24-24 24H200c-13 0-24-11-24-24v-48z"
+    fill="#fbfaf6"
+  />
+  <rect x="192" y="316" width="128" height="22" rx="11" fill="#d4a017" />
+</svg>
