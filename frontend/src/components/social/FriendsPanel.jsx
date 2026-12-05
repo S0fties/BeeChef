@@ -1,14 +1,25 @@
-import { ArrowLeft, Bell, LoaderCircle, Plus } from 'lucide-react'
+import { useState } from 'react'
+import {
+  ArrowLeft,
+  Bell,
+  LoaderCircle,
+  Plus,
+  UserRoundMinus,
+} from 'lucide-react'
 
 function FriendsPanel({
   friends,
   loading,
   error,
   requestCount,
+  removingFriendId,
   onClose,
   onOpenRequests,
   onOpenAddFriend,
+  onRemoveFriend,
 }) {
+  const [confirmingFriendId, setConfirmingFriendId] = useState(null)
+
   return (
     <div
       className="fixed inset-0 z-20 flex justify-center bg-[#fbfaf6]"
@@ -91,6 +102,43 @@ function FriendsPanel({
                     @{friend.user_name}
                   </p>
                 </div>
+                {confirmingFriendId === friend.id ? (
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={removingFriendId !== null}
+                      onClick={() => onRemoveFriend(friend)}
+                      className="flex items-center gap-1.5 rounded-lg bg-[#a33d2c] px-3 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                    >
+                      {removingFriendId === friend.id && (
+                        <LoaderCircle
+                          aria-hidden="true"
+                          size={13}
+                          className="animate-spin"
+                        />
+                      )}
+                      Yes, remove
+                    </button>
+                    <button
+                      type="button"
+                      disabled={removingFriendId !== null}
+                      onClick={() => setConfirmingFriendId(null)}
+                      className="rounded-lg px-3 py-1.5 text-xs font-medium text-[#536453] transition hover:bg-[#f3f4ee] disabled:opacity-50"
+                    >
+                      Keep
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={removingFriendId !== null}
+                    onClick={() => setConfirmingFriendId(friend.id)}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#627565] transition hover:bg-[#f1f3ed] hover:text-[#a33d2c] disabled:cursor-wait disabled:opacity-50"
+                    aria-label={`Remove @${friend.user_name} from friends`}
+                  >
+                    <UserRoundMinus aria-hidden="true" size={19} />
+                  </button>
+                )}
               </div>
             ))}
             {friends.length === 0 && !error && (
