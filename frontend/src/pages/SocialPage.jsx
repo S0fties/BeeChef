@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { UsersRound } from 'lucide-react'
 import AddFriendDialog from '../components/social/AddFriendDialog.jsx'
 import FriendsPanel from '../components/social/FriendsPanel.jsx'
@@ -18,34 +18,45 @@ function SocialPage() {
   const [username, setUsername] = useState('')
   const [results, setResults] = useState([])
   const [receivedRequests, setReceivedRequests] = useState([])
+  const [sentRequests, setSentRequests] = useState([])
   const [friends, setFriends] = useState([])
   const [sentUserIds, setSentUserIds] = useState(() => new Set())
   const [isSearching, setIsSearching] = useState(false)
   const [sendingUserId, setSendingUserId] = useState(null)
   const [respondingRequestId, setRespondingRequestId] = useState(null)
+  const [removingFriendId, setRemovingFriendId] = useState(null)
+  const [cancellingRequestId, setCancellingRequestId] = useState(null)
+  const [activeRequestsTab, setActiveRequestsTab] = useState('received')
   const [requestsLoading, setRequestsLoading] = useState(true)
   const [friendsLoading, setFriendsLoading] = useState(false)
   const [hasSearched, setHasSearched] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [requestsError, setRequestsError] = useState('')
+  const [sentRequestsError, setSentRequestsError] = useState('')
   const [friendsError, setFriendsError] = useState('')
+  const requestsLoadId = useRef(0)
 
   useEffect(() => {
     let active = true
+    const loadId = ++requestsLoadId.current
     api.listFriendRequests()
       .then((requests) => {
-        if (active) setReceivedRequests(requests)
+        if (active && requestsLoadId.current === loadId) {
+          setReceivedRequests(requests)
+        }
       })
       .catch((requestError) => {
-        if (active) {
+        if (active && requestsLoadId.current === loadId) {
           setRequestsError(
             requestError?.message || 'Could not load friend requests.',
           )
         }
       })
       .finally(() => {
-        if (active) setRequestsLoading(false)
+        if (active && requestsLoadId.current === loadId) {
+          setRequestsLoading(false)
+        }
       })
 
     return () => {
@@ -104,12 +115,48 @@ function SocialPage() {
   const closeRequests = () => {
     setIsRequestsOpen(false)
     setRequestsError('')
+    setSentRequestsError('')
   }
 
   const openFriendsList = () => {
     setFriendsLoading(true)
     setFriendsError('')
     setIsFriendsListOpen(true)
+  }
+
+  const openRequests = () => {
+    const loadId = ++requestsLoadId.current
+    setIsRequestsOpen(true)
+    setRequestsLoading(true)
+    setRequestsError('')
+    setSentRequestsError('')
+
+    Promise.all([
+      api.listFriendRequests()
+        .then((requests) => {
+          if (requestsLoadId.current === loadId) setReceivedRequests(requests)
+        })
+        .catch((requestError) => {
+          if (requestsLoadId.current === loadId) {
+            setRequestsError(
+              requestError?.message || 'Could not load friend requests.',
+            )
+          }
+        }),
+      api.listSentFriendRequests()
+        .then((requests) => {
+          if (requestsLoadId.current === loadId) setSentRequests(requests)
+        })
+        .catch((requestError) => {
+          if (requestsLoadId.current === loadId) {
+            setSentRequestsError(
+              requestError?.message || 'Could not load sent requests.',
+            )
+          }
+        }),
+    ]).finally(() => {
+      if (requestsLoadId.current === loadId) setRequestsLoading(false)
+    })
   }
 
   const handleSearch = async (event) => {
@@ -146,6 +193,40 @@ function SocialPage() {
       setError(requestError?.message || 'Could not send the friend request.')
     } finally {
       setSendingUserId(null)
+    }
+  }
+
+  const handleRemoveFriend = async (friend) => {
+    setFriendsError('')
+    setRemovingFriendId(friend.id)
+    try {
+      await api.removeFriend(friend.id)
+      setFriends((previous) =>
+        previous.filter((item) => item.id !== friend.id),
+      )
+    } catch (requestError) {
+      setFriendsError(
+        requestError?.message || 'Could not remove this friend.',
+      )
+    } finally {
+      setRemovingFriendId(null)
+    }
+  }
+
+  const cancelSentRequest = async (request) => {
+    setSentRequestsError('')
+    setCancellingRequestId(request.id)
+    try {
+      await api.cancelFriendRequest(request.id)
+      setSentRequests((previous) =>
+        previous.filter((item) => item.id !== request.id),
+      )
+    } catch (requestError) {
+      setSentRequestsError(
+        requestError?.message || 'Could not cancel the friend request.',
+      )
+    } finally {
+      setCancellingRequestId(null)
     }
   }
 
@@ -235,9 +316,11 @@ function SocialPage() {
           loading={friendsLoading}
           error={friendsError}
           requestCount={receivedRequests.length}
+          removingFriendId={removingFriendId}
           onClose={() => setIsFriendsListOpen(false)}
-          onOpenRequests={() => setIsRequestsOpen(true)}
+          onOpenRequests={openRequests}
           onOpenAddFriend={() => setIsAddFriendOpen(true)}
+          onRemoveFriend={handleRemoveFriend}
         />
       )}
 
@@ -266,11 +349,17 @@ function SocialPage() {
 
       {isRequestsOpen && (
         <FriendRequestsDialog
-          requests={receivedRequests}
+          receivedRequests={receivedRequests}
+          sentRequests={sentRequests}
+          activeTab={activeRequestsTab}
           loading={requestsLoading}
-          error={requestsError}
+          receivedError={requestsError}
+          sentError={sentRequestsError}
           respondingRequestId={respondingRequestId}
+          cancellingRequestId={cancellingRequestId}
+          onSelectTab={setActiveRequestsTab}
           onRespond={respondToRequest}
+          onCancelRequest={cancelSentRequest}
           onClose={closeRequests}
         />
       )}

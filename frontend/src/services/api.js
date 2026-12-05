@@ -45,11 +45,18 @@ export const api = {
   me: ()                 => request("/api/v1/auth/me"),
   searchUsers: (username) => request(`/api/v1/friends/search?${new URLSearchParams({ username })}`),
   listFriends: ()         => request("/api/v1/friends"),
+  removeFriend: (friendUserId) => request(`/api/v1/friends/${friendUserId}`, {
+    method: "DELETE",
+  }),
   sendFriendRequest: (friendUserId) => request("/api/v1/friends/requests", {
     method: "POST",
     body: { friend_user_id: friendUserId },
   }),
   listFriendRequests: () => request("/api/v1/friends/requests"),
+  listSentFriendRequests: () => request("/api/v1/friends/requests/sent"),
+  cancelFriendRequest: (requestId) => request(`/api/v1/friends/requests/${requestId}`, {
+    method: "DELETE",
+  }),
   acceptFriendRequest: (requestId) => request(`/api/v1/friends/requests/${requestId}/accept`, {
     method: "POST",
   }),

@@ -115,6 +115,32 @@ def list_received_requests(
     ]
 
 
+def list_sent_requests(
+    db: Session, requester: User
+) -> list[FriendRequestReceivedRead]:
+    rows = db.execute(
+        select(FriendRequest, User)
+        .join(User, User.id == FriendRequest.recipient_user_id)
+        .where(
+            FriendRequest.requester_user_id == requester.id,
+            FriendRequest.status == FriendRequestStatus.PENDING,
+        )
+        .order_by(FriendRequest.created_at.desc(), FriendRequest.id.desc())
+    ).all()
+    return [
+        FriendRequestReceivedRead(
+            id=request.id,
+            user_id=recipient.id,
+            user_name=recipient.user_name,
+            name=recipient.name,
+            surname=recipient.surname,
+            status=request.status,
+            created_at=request.created_at,
+        )
+        for request, recipient in rows
+    ]
+
+
 def list_friends(db: Session, user: User) -> list[User]:
     return list(
         db.scalars(
@@ -136,6 +162,29 @@ def list_friends(db: Session, user: User) -> list[User]:
             .order_by(User.user_name)
         ).all()
     )
+
+
+def remove_friend(db: Session, user: User, friend_user_id: int) -> None:
+    friendship = db.scalar(
+        select(FriendRequest).where(
+            FriendRequest.status == FriendRequestStatus.ACCEPTED,
+            or_(
+                and_(
+                    FriendRequest.requester_user_id == user.id,
+                    FriendRequest.recipient_user_id == friend_user_id,
+                ),
+                and_(
+                    FriendRequest.requester_user_id == friend_user_id,
+                    FriendRequest.recipient_user_id == user.id,
+                ),
+            ),
+        )
+    )
+    if friendship is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Friendship not found")
+
+    db.delete(friendship)
+    db.commit()
 
 
 def _get_recipient_request(
@@ -167,4 +216,20 @@ def accept_friend_request(
 def decline_friend_request(db: Session, recipient: User, request_id: int) -> None:
     request = _get_recipient_request(db, recipient, request_id)
     request.status = FriendRequestStatus.DECLINED
+    db.commit()
+
+
+def cancel_friend_request(db: Session, requester: User, request_id: int) -> None:
+    request = db.scalar(
+        select(FriendRequest).where(
+            FriendRequest.id == request_id,
+            FriendRequest.requester_user_id == requester.id,
+        )
+    )
+    if request is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _REQUEST_NOT_FOUND_DETAIL)
+    if request.status != FriendRequestStatus.PENDING:
+        raise HTTPException(status.HTTP_409_CONFLICT, _REQUEST_NOT_PENDING_DETAIL)
+
+    db.delete(request)
     db.commit()

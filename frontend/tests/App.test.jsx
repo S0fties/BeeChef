@@ -23,6 +23,9 @@ vi.mock('../src/services/api', async (importOriginal) => {
       acceptFriendRequest: vi.fn(),
       declineFriendRequest: vi.fn(),
       listFriends: vi.fn(),
+      removeFriend: vi.fn(),
+      listSentFriendRequests: vi.fn(),
+      cancelFriendRequest: vi.fn(),
       listHouseholds: vi.fn(),
     },
   }
@@ -77,6 +80,13 @@ describe('App navigation (logged in)', () => {
       await screen.findByRole('navigation', { name: 'Main navigation' }),
     ).toBeInTheDocument()
     expect(screen.getAllByRole('link')).toHaveLength(5)
+    expect(screen.getAllByRole('link').map((link) => link.textContent.trim())).toEqual([
+      'Social',
+      'Inventory',
+      'Recipe Generator',
+      'Shopping',
+      'Profile',
+    ])
     expect(screen.getByRole('link', { name: 'Social' })).toHaveAttribute('href', '/social')
     expect(screen.getByRole('link', { name: 'Inventory' })).toHaveAttribute(
       'href',
