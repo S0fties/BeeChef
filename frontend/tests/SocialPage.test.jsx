@@ -16,7 +16,10 @@ vi.mock('../src/services/api', () => ({
     searchUsers: vi.fn(),
     sendFriendRequest: vi.fn(),
     listFriendRequests: vi.fn(),
+    listSentFriendRequests: vi.fn(),
+    cancelFriendRequest: vi.fn(),
     listFriends: vi.fn(),
+    removeFriend: vi.fn(),
     acceptFriendRequest: vi.fn(),
     declineFriendRequest: vi.fn(),
   },
@@ -25,7 +28,10 @@ vi.mock('../src/services/api', () => ({
 beforeEach(() => {
   vi.resetAllMocks()
   api.listFriendRequests.mockResolvedValue([])
+  api.listSentFriendRequests.mockResolvedValue([])
+  api.cancelFriendRequest.mockResolvedValue(null)
   api.listFriends.mockResolvedValue([])
+  api.removeFriend.mockResolvedValue(null)
 })
 
 const openFriendsList = async (user) => {
@@ -429,6 +435,68 @@ describe('SocialPage', () => {
     expect(api.declineFriendRequest).toHaveBeenCalledWith(9)
   })
 
+  it('shows sent requests and cancels one', async () => {
+    const user = userEvent.setup()
+    api.listSentFriendRequests.mockResolvedValue([
+      {
+        id: 21,
+        user_id: 17,
+        user_name: 'ali',
+        name: 'Ali',
+        surname: 'Chef',
+        status: 'pending',
+      },
+    ])
+    render(<SocialPage />)
+
+    const dialog = await openRequestsDialog(user)
+    await user.click(within(dialog).getByRole('tab', { name: 'Sent (1)' }))
+    expect(await within(dialog).findByText('@ali')).toBeInTheDocument()
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: 'Cancel request to @ali',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(api.cancelFriendRequest).toHaveBeenCalledWith(21)
+      expect(within(dialog).queryByText('@ali')).not.toBeInTheDocument()
+      expect(within(dialog).getByText('No sent friend requests.')).toBeInTheDocument()
+    })
+  })
+
+  it('keeps a sent request and reports an error if cancellation fails', async () => {
+    const user = userEvent.setup()
+    api.listSentFriendRequests.mockResolvedValue([
+      {
+        id: 22,
+        user_id: 18,
+        user_name: 'maya',
+        name: 'Maya',
+        surname: 'Chef',
+        status: 'pending',
+      },
+    ])
+    api.cancelFriendRequest.mockRejectedValue(
+      new Error('Could not cancel request'),
+    )
+    render(<SocialPage />)
+
+    const dialog = await openRequestsDialog(user)
+    await user.click(within(dialog).getByRole('tab', { name: 'Sent (1)' }))
+    await user.click(
+      await within(dialog).findByRole('button', {
+        name: 'Cancel request to @maya',
+      }),
+    )
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Could not cancel request',
+    )
+    expect(within(dialog).getByText('@maya')).toBeInTheDocument()
+    expect(api.cancelFriendRequest).toHaveBeenCalledWith(22)
+  })
+
   it('closes the add-friend dialog with Escape', async () => {
     const user = userEvent.setup()
     render(<SocialPage />)
@@ -460,6 +528,78 @@ describe('SocialPage', () => {
       within(friendsList).getByRole('button', { name: 'Friend requests' }),
     ).toBeInTheDocument()
     expect(api.listFriends).toHaveBeenCalledTimes(1)
+  })
+
+  it('removes a friend from the list after the API confirms removal', async () => {
+    const user = userEvent.setup()
+    api.listFriends.mockResolvedValue([
+      { id: 7, user_name: 'maya', name: 'Maya', surname: 'Chef' },
+    ])
+    render(<SocialPage />)
+
+    const friendsList = await openFriendsList(user)
+    expect(await within(friendsList).findByText('@maya')).toBeInTheDocument()
+    await user.click(
+      within(friendsList).getByRole('button', {
+        name: 'Remove @maya from friends',
+      }),
+    )
+    await user.click(within(friendsList).getByRole('button', { name: 'Yes, remove' }))
+
+    await waitFor(() => {
+      expect(api.removeFriend).toHaveBeenCalledWith(7)
+      expect(within(friendsList).queryByText('@maya')).not.toBeInTheDocument()
+      expect(within(friendsList).getByText('No friends yet.')).toBeInTheDocument()
+    })
+  })
+
+  it('keeps the friend listed and reports an error if removal fails', async () => {
+    const user = userEvent.setup()
+    api.listFriends.mockResolvedValue([
+      { id: 7, user_name: 'maya', name: 'Maya', surname: 'Chef' },
+    ])
+    api.removeFriend.mockRejectedValue(new Error('Could not remove friend'))
+    render(<SocialPage />)
+
+    const friendsList = await openFriendsList(user)
+    expect(await within(friendsList).findByText('@maya')).toBeInTheDocument()
+    await user.click(
+      within(friendsList).getByRole('button', {
+        name: 'Remove @maya from friends',
+      }),
+    )
+    await user.click(within(friendsList).getByRole('button', { name: 'Yes, remove' }))
+
+    expect(await within(friendsList).findByRole('alert')).toHaveTextContent(
+      'Could not remove friend',
+    )
+    expect(within(friendsList).getByText('@maya')).toBeInTheDocument()
+    expect(api.removeFriend).toHaveBeenCalledWith(7)
+  })
+
+  it('keeps a friend when removal is cancelled', async () => {
+    const user = userEvent.setup()
+    api.listFriends.mockResolvedValue([
+      { id: 7, user_name: 'maya', name: 'Maya', surname: 'Chef' },
+    ])
+    render(<SocialPage />)
+
+    const friendsList = await openFriendsList(user)
+    expect(await within(friendsList).findByText('@maya')).toBeInTheDocument()
+    await user.click(
+      within(friendsList).getByRole('button', {
+        name: 'Remove @maya from friends',
+      }),
+    )
+    await user.click(within(friendsList).getByRole('button', { name: 'Keep' }))
+
+    expect(within(friendsList).getByText('@maya')).toBeInTheDocument()
+    expect(
+      within(friendsList).getByRole('button', {
+        name: 'Remove @maya from friends',
+      }),
+    ).toBeInTheDocument()
+    expect(api.removeFriend).not.toHaveBeenCalled()
   })
 
   it('shows loading and empty states in the friends list', async () => {

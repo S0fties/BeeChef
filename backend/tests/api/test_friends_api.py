@@ -89,6 +89,90 @@ def test_cannot_send_duplicate_or_reverse_pending_request(client, db_session):
     assert count_rows(db_session, FriendRequest) == 1
 
 
+def test_sender_can_list_only_their_own_pending_requests(client):
+    sender_id, sender_headers = register_and_login(
+        client, email="sender@example.com"
+    )
+    recipient_id, recipient_headers = register_and_login(
+        client, email="recipient@example.com"
+    )
+    _, other_headers = register_and_login(client, email="other@example.com")
+    sent = send_request(client, sender_headers, recipient_id)
+
+    sender_requests = client.get(
+        f"{FRIENDS_URL}/requests/sent", headers=sender_headers
+    )
+    recipient_requests = client.get(
+        f"{FRIENDS_URL}/requests/sent", headers=recipient_headers
+    )
+    unrelated_requests = client.get(
+        f"{FRIENDS_URL}/requests/sent", headers=other_headers
+    )
+
+    assert sender_requests.status_code == 200
+    assert sender_requests.json() == [
+        {
+            "id": sent.json()["id"],
+            "user_id": recipient_id,
+            "user_name": "recipient",
+            "name": "Bee",
+            "surname": "Chef",
+            "status": "pending",
+            "created_at": sent.json()["created_at"],
+        }
+    ]
+    assert recipient_requests.json() == []
+    assert unrelated_requests.json() == []
+
+
+def test_sender_can_cancel_request_and_recipient_no_longer_sees_it(
+    client, db_session
+):
+    sender_id, sender_headers = register_and_login(
+        client, email="sender@example.com"
+    )
+    recipient_id, recipient_headers = register_and_login(
+        client, email="recipient@example.com"
+    )
+    sent = send_request(client, sender_headers, recipient_id)
+
+    cancelled = client.delete(
+        f"{FRIENDS_URL}/requests/{sent.json()['id']}", headers=sender_headers
+    )
+
+    assert cancelled.status_code == 204
+    assert client.get(
+        f"{FRIENDS_URL}/requests/sent", headers=sender_headers
+    ).json() == []
+    assert client.get(
+        f"{FRIENDS_URL}/requests", headers=recipient_headers
+    ).json() == []
+    assert count_rows(
+        db_session, FriendRequest, FriendRequest.id == sent.json()["id"]
+    ) == 0
+
+
+def test_only_sender_can_cancel_pending_request(client, db_session):
+    sender_id, sender_headers = register_and_login(
+        client, email="sender@example.com"
+    )
+    recipient_id, recipient_headers = register_and_login(
+        client, email="recipient@example.com"
+    )
+    sent = send_request(client, sender_headers, recipient_id)
+
+    cancelled = client.delete(
+        f"{FRIENDS_URL}/requests/{sent.json()['id']}", headers=recipient_headers
+    )
+
+    assert cancelled.status_code == 404
+    assert client.get(FRIENDS_URL, headers=sender_headers).json() == []
+    assert client.get(f"{FRIENDS_URL}/requests", headers=recipient_headers).json()
+    assert count_rows(
+        db_session, FriendRequest, FriendRequest.id == sent.json()["id"]
+    ) == 1
+
+
 @pytest.mark.parametrize(
     ("friend_id", "expected_status", "expected_detail"),
     [
@@ -155,6 +239,52 @@ def test_declined_request_can_be_sent_again(client, db_session):
     ) == 1
 
 
+def test_either_friend_can_remove_the_friendship(client, db_session):
+    requester_id, requester_headers = register_and_login(
+        client, email="requester@example.com"
+    )
+    recipient_id, recipient_headers = register_and_login(
+        client, email="recipient@example.com"
+    )
+    sent = send_request(client, requester_headers, recipient_id)
+    accepted = client.post(
+        f"{FRIENDS_URL}/requests/{sent.json()['id']}/accept",
+        headers=recipient_headers,
+    )
+    assert accepted.status_code == 200
+    assert count_rows(
+        db_session, FriendRequest, FriendRequest.status == FriendRequestStatus.ACCEPTED
+    ) == 1
+
+    removed = client.delete(
+        f"{FRIENDS_URL}/{requester_id}", headers=recipient_headers
+    )
+
+    assert removed.status_code == 204
+    assert client.get(FRIENDS_URL, headers=requester_headers).json() == []
+    assert client.get(FRIENDS_URL, headers=recipient_headers).json() == []
+    assert count_rows(
+        db_session, FriendRequest, FriendRequest.status == FriendRequestStatus.ACCEPTED
+    ) == 0
+
+
+def test_cannot_remove_a_non_friend(client, db_session):
+    user_id, headers = register_and_login(client, email="user@example.com")
+    other_id, other_headers = register_and_login(client, email="other@example.com")
+    pending = send_request(client, headers, other_id)
+
+    response = client.delete(f"{FRIENDS_URL}/{other_id}", headers=headers)
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Friendship not found"}
+    assert client.get(f"{FRIENDS_URL}/requests", headers=other_headers).json()[0][
+        "user_id"
+    ] == user_id
+    assert count_rows(
+        db_session, FriendRequest, FriendRequest.id == pending.json()["id"]
+    ) == 1
+
+
 def test_friend_endpoints_require_authentication(client):
     assert client.get(FRIENDS_URL).status_code == 401
     assert (
@@ -168,3 +298,6 @@ def test_friend_endpoints_require_authentication(client):
         ).status_code
         == 401
     )
+    assert client.delete(f"{FRIENDS_URL}/1").status_code == 401
+    assert client.get(f"{FRIENDS_URL}/requests/sent").status_code == 401
+    assert client.delete(f"{FRIENDS_URL}/requests/1").status_code == 401

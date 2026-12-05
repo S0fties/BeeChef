@@ -15,8 +15,8 @@ import HouseholdPage from './pages/HouseholdPage.jsx'
 
 const routes = [
   { path: '/recipes', navLabel: 'Recipe Generator', icon: Sparkles, component: RecipeGeneratorPage },
-  { path: '/inventory', navLabel: 'Inventory', icon: Package, component: InventoryPage },
   { path: '/social', navLabel: 'Social', icon: Users, component: SocialPage },
+  { path: '/inventory', navLabel: 'Inventory', icon: Package, component: InventoryPage },
   { path: '/shopping', navLabel: 'Shopping', icon: ShoppingBasket, component: ShoppingPage },
   { path: '/profile', navLabel: 'Profile', icon: UserRound, component: ProfilePage },
 ]

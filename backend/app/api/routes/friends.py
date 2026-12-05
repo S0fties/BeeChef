@@ -51,6 +51,23 @@ def list_received_friend_requests(
     return friendship_service.list_received_requests(db, current_user)
 
 
+@router.get("/requests/sent", response_model=list[FriendRequestReceivedRead])
+def list_sent_friend_requests(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return friendship_service.list_sent_requests(db, current_user)
+
+
+@router.delete("/requests/{request_id}", status_code=status.HTTP_204_NO_CONTENT)
+def cancel_friend_request(
+    request_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    friendship_service.cancel_friend_request(db, current_user, request_id)
+
+
 @router.post("/requests/{request_id}/accept", response_model=FriendRequestRead)
 def accept_friend_request(
     request_id: int,
@@ -75,3 +92,12 @@ def list_friends(
     current_user: User = Depends(get_current_user),
 ):
     return friendship_service.list_friends(db, current_user)
+
+
+@router.delete("/{friend_user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_friend(
+    friend_user_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    friendship_service.remove_friend(db, current_user, friend_user_id)
