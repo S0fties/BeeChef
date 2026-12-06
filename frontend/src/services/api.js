@@ -23,15 +23,17 @@ function errorMessage(detail) {
 }
 
 async function request(path, { method = "GET", body, auth = true } = {}) {
+  // FormData is sent as multipart; the browser adds the Content-Type with its boundary.
+  const isForm = body instanceof FormData;
   const headers = {};
-  if (body) headers["Content-Type"] = "application/json";
+  if (body && !isForm) headers["Content-Type"] = "application/json";
   const token = getToken();
   if (auth && token) headers.Authorization = `Bearer ${token}`;
 
   const res = await fetch(`${API_URL}${path}`, {
     method,
     headers,
-    body: body ? JSON.stringify(body) : undefined,
+    body: isForm ? body : body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(res.status, errorMessage(data?.detail));
@@ -48,6 +50,15 @@ async function requestBlob(path) {
   const res = await fetch(`${API_URL}${path}`, { method: "GET", headers });
   if (!res.ok) throw new ApiError(res.status, "Could not load the image");
   return res.blob();
+}
+
+function mealPostForm({ householdId, title, description, image }) {
+  const form = new FormData();
+  form.append("household_id", householdId);
+  form.append("title", title);
+  if (description) form.append("description", description);
+  if (image) form.append("image", image);
+  return form;
 }
 
 function feedQuery({ beforeId, limit } = {}) {
@@ -118,4 +129,9 @@ export const api = {
   // Global Feed, newest first. Pass the previous page's next_before_id as beforeId.
   listMealPosts: (options) => request(`/api/v1/posts${feedQuery(options)}`),
   fetchImage: (path)       => requestBlob(path),
+  // Publishing requires membership in the household; the backend answers 404 otherwise.
+  publishMealPost: (meal)  => request("/api/v1/posts", {
+    method: "POST",
+    body: mealPostForm(meal),
+  }),
 };

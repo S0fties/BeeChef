@@ -76,3 +76,55 @@ describe('feed API', () => {
     expect(error.status).toBe(404)
   })
 })
+
+describe('publishing a meal', () => {
+  const created = { id: 9, title: 'Menemen' }
+
+  it('sends the meal as multipart form data', async () => {
+    fetch.mockResolvedValue(jsonResponse(201, created))
+    const photo = new File(['png'], 'menemen.png', { type: 'image/png' })
+
+    await expect(
+      api.publishMealPost({
+        householdId: 4,
+        title: 'Menemen',
+        description: 'Eggs, peppers, tomatoes.',
+        image: photo,
+      }),
+    ).resolves.toEqual(created)
+
+    const [url, options] = fetch.mock.calls.at(-1)
+    expect(url).toBe('/api/v1/posts')
+    expect(options.method).toBe('POST')
+    expect(options.headers).toEqual({ Authorization: 'Bearer test-token' })
+    // The browser must set the multipart boundary itself, so no Content-Type here.
+    expect(options.body).toBeInstanceOf(FormData)
+    expect(options.body.get('household_id')).toBe('4')
+    expect(options.body.get('title')).toBe('Menemen')
+    expect(options.body.get('description')).toBe('Eggs, peppers, tomatoes.')
+    expect(options.body.get('image')).toBeInstanceOf(File)
+    expect(options.body.get('image').name).toBe('menemen.png')
+  })
+
+  it('leaves out an empty description and a missing photo', async () => {
+    fetch.mockResolvedValue(jsonResponse(201, created))
+
+    await api.publishMealPost({ householdId: 4, title: 'Menemen', description: '' })
+
+    const body = fetch.mock.calls.at(-1)[1].body
+    expect(body.has('description')).toBe(false)
+    expect(body.has('image')).toBe(false)
+  })
+
+  it('reports the server message when publishing fails', async () => {
+    fetch.mockResolvedValue(jsonResponse(404, { detail: 'Household not found' }))
+
+    const error = await api
+      .publishMealPost({ householdId: 4, title: 'Menemen' })
+      .catch((caught) => caught)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.status).toBe(404)
+    expect(error.message).toBe('Household not found')
+  })
+})

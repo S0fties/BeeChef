@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SocialPage from '../src/pages/SocialPage.jsx'
 import { api } from '../src/services/api'
@@ -8,6 +9,8 @@ vi.mock('../src/services/api', () => ({
   api: {
     listMealPosts: vi.fn(),
     fetchImage: vi.fn(),
+    publishMealPost: vi.fn(),
+    listHouseholds: vi.fn(),
     listFriendRequests: vi.fn(),
     listSentFriendRequests: vi.fn(),
     listFriends: vi.fn(),
@@ -170,5 +173,93 @@ describe('SocialPage global feed', () => {
     await user.click(screen.getByRole('tab', { name: 'Global' }))
     expect(within(globalPanel()).getByRole('article', { name: 'Menemen' })).toBeInTheDocument()
     expect(api.listMealPosts).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('SocialPage sharing a meal', () => {
+  const renderPage = () =>
+    render(
+      <MemoryRouter>
+        <SocialPage />
+      </MemoryRouter>,
+    )
+
+  beforeEach(() => {
+    api.listHouseholds.mockResolvedValue([{ id: 1, name: 'Maya House', role: 'owner' }])
+  })
+
+  const publishFromDialog = async (user, title) => {
+    await user.click(screen.getByRole('button', { name: 'Share a meal' }))
+    const dialog = screen.getByRole('dialog', { name: 'Share a meal' })
+    await within(dialog).findByText('Maya House')
+    await user.type(within(dialog).getByLabelText('Meal name'), title)
+    await user.click(within(dialog).getByRole('button', { name: 'Publish' }))
+  }
+
+  it('does not load households until the user starts sharing', async () => {
+    api.listMealPosts.mockResolvedValue(page([]))
+    renderPage()
+
+    await within(globalPanel()).findByText('No meals shared yet')
+    expect(api.listHouseholds).not.toHaveBeenCalled()
+  })
+
+  it('puts the published meal at the top of the feed and confirms it', async () => {
+    const user = userEvent.setup()
+    api.listMealPosts.mockResolvedValue(page([makePost(1, 'Older meal')]))
+    api.publishMealPost.mockResolvedValue(makePost(2, 'Menemen'))
+    renderPage()
+    await within(globalPanel()).findByRole('article', { name: 'Older meal' })
+
+    await publishFromDialog(user, 'Menemen')
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Your meal was published.')
+    expect(screen.queryByRole('dialog', { name: 'Share a meal' })).not.toBeInTheDocument()
+    expect(postTitles()).toEqual(['Menemen', 'Older meal'])
+    expect(api.listMealPosts).toHaveBeenCalledTimes(1)
+  })
+
+  it('replaces the empty state with the first published meal', async () => {
+    const user = userEvent.setup()
+    api.listMealPosts.mockResolvedValue(page([]))
+    api.publishMealPost.mockResolvedValue(makePost(1, 'First meal'))
+    renderPage()
+    await within(globalPanel()).findByText('No meals shared yet')
+
+    await publishFromDialog(user, 'First meal')
+
+    expect(await within(globalPanel()).findByRole('article', { name: 'First meal' })).toBeInTheDocument()
+    expect(within(globalPanel()).queryByText('No meals shared yet')).not.toBeInTheDocument()
+  })
+
+  it('reloads a feed that had failed once a meal is published', async () => {
+    const user = userEvent.setup()
+    api.listMealPosts
+      .mockRejectedValueOnce(new Error('Network down'))
+      .mockResolvedValueOnce(page([makePost(5, 'Menemen'), makePost(4, 'Older meal')]))
+    api.publishMealPost.mockResolvedValue(makePost(5, 'Menemen'))
+    renderPage()
+    await within(globalPanel()).findByRole('alert')
+
+    await publishFromDialog(user, 'Menemen')
+
+    expect(await within(globalPanel()).findByRole('article', { name: 'Older meal' })).toBeInTheDocument()
+    expect(postTitles()).toEqual(['Menemen', 'Older meal'])
+    expect(api.listMealPosts).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves the feed untouched when the user cancels', async () => {
+    const user = userEvent.setup()
+    api.listMealPosts.mockResolvedValue(page([makePost(1, 'Older meal')]))
+    renderPage()
+    await within(globalPanel()).findByRole('article', { name: 'Older meal' })
+
+    await user.click(screen.getByRole('button', { name: 'Share a meal' }))
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Share a meal' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(postTitles()).toEqual(['Older meal'])
+    expect(api.publishMealPost).not.toHaveBeenCalled()
   })
 })

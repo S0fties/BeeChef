@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
-import { UsersRound } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Plus, UsersRound } from 'lucide-react'
 import AddFriendDialog from '../components/social/AddFriendDialog.jsx'
 import FriendsPanel from '../components/social/FriendsPanel.jsx'
 import FriendRequestsDialog from '../components/social/FriendRequestsDialog.jsx'
 import GlobalFeed from '../components/social/GlobalFeed.jsx'
+import PublishMealDialog from '../components/social/PublishMealDialog.jsx'
 import { useGlobalFeed } from '../hooks/useGlobalFeed'
 import { api } from '../services/api'
+
+const PUBLISHED_MESSAGE = 'Your meal was published.'
+const PUBLISHED_MESSAGE_MS = 4000
 
 const feeds = [
   { id: 'global', label: 'Global' },
@@ -15,6 +19,9 @@ const feeds = [
 function SocialPage() {
   const [activeFeed, setActiveFeed] = useState('global')
   const globalFeed = useGlobalFeed()
+  const { addPublishedPost } = globalFeed
+  const [isPublishOpen, setIsPublishOpen] = useState(false)
+  const [publishedMessage, setPublishedMessage] = useState('')
   const [isFriendsListOpen, setIsFriendsListOpen] = useState(false)
   const [isAddFriendOpen, setIsAddFriendOpen] = useState(false)
   const [isRequestsOpen, setIsRequestsOpen] = useState(false)
@@ -105,6 +112,28 @@ function SocialPage() {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isFriendsListOpen, isAddFriendOpen, isRequestsOpen])
+
+  useEffect(() => {
+    if (!publishedMessage) return undefined
+    const timer = setTimeout(() => setPublishedMessage(''), PUBLISHED_MESSAGE_MS)
+    return () => clearTimeout(timer)
+  }, [publishedMessage])
+
+  const openPublish = () => {
+    setPublishedMessage('')
+    setIsPublishOpen(true)
+  }
+
+  const closePublish = useCallback(() => setIsPublishOpen(false), [])
+
+  const handlePublished = useCallback(
+    (post) => {
+      setIsPublishOpen(false)
+      addPublishedPost(post)
+      setPublishedMessage(PUBLISHED_MESSAGE)
+    },
+    [addPublishedPost],
+  )
 
   const resetAddFriend = () => {
     setIsAddFriendOpen(false)
@@ -313,18 +342,43 @@ function SocialPage() {
         aria-label={`${activeFeed} feed`}
       >
         {activeFeed === 'global' && (
-          <GlobalFeed
-            posts={globalFeed.posts}
-            loading={globalFeed.loading}
-            error={globalFeed.error}
-            hasMore={globalFeed.hasMore}
-            loadingMore={globalFeed.loadingMore}
-            loadMoreError={globalFeed.loadMoreError}
-            onRetry={globalFeed.reload}
-            onLoadMore={globalFeed.loadMore}
-          />
+          <>
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-[#e4e8de] bg-white px-4 py-3">
+              <p className="m-0 text-sm text-[#74796e]">What did you cook today?</p>
+              <button
+                type="button"
+                onClick={openPublish}
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[#36583b] px-4 text-sm font-semibold text-white transition hover:bg-[#29472f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#36583b]"
+              >
+                <Plus aria-hidden="true" size={17} />
+                Share a meal
+              </button>
+            </div>
+            {publishedMessage && (
+              <p
+                role="status"
+                className="mb-0 mt-3 rounded-xl bg-[#eff5eb] px-4 py-3 text-sm text-[#36583b]"
+              >
+                {publishedMessage}
+              </p>
+            )}
+            <GlobalFeed
+              posts={globalFeed.posts}
+              loading={globalFeed.loading}
+              error={globalFeed.error}
+              hasMore={globalFeed.hasMore}
+              loadingMore={globalFeed.loadingMore}
+              loadMoreError={globalFeed.loadMoreError}
+              onRetry={globalFeed.reload}
+              onLoadMore={globalFeed.loadMore}
+            />
+          </>
         )}
       </div>
+
+      {isPublishOpen && (
+        <PublishMealDialog onClose={closePublish} onPublished={handlePublished} />
+      )}
 
       {isFriendsListOpen && (
         <FriendsPanel

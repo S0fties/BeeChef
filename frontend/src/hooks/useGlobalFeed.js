@@ -75,6 +75,19 @@ export function useGlobalFeed() {
       })
   }, [nextBeforeId, loadingMore])
 
+  // A fresh post is the newest one, so it goes on top without a refetch.
+  // If the feed never loaded, a full reload brings the older posts in too.
+  const addPublishedPost = useCallback(
+    (post) => {
+      if (error) {
+        reload()
+        return
+      }
+      setPosts((current) => [post, ...current.filter((item) => item.id !== post.id)])
+    },
+    [error, reload],
+  )
+
   return {
     posts,
     loading,
@@ -84,5 +97,6 @@ export function useGlobalFeed() {
     loadMoreError,
     reload,
     loadMore,
+    addPublishedPost,
   }
 }
