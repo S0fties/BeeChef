@@ -94,4 +94,29 @@ export const api = {
   declineInvitation: (invitationId)  => request(`/api/v1/invitations/${invitationId}/decline`, {
     method: "POST",
   }),
+
+  // Shopping lists are household-scoped and persist across sessions.
+  getShoppingList: (householdId) => request(
+    `/api/v1/shopping-list${householdId ? `?${new URLSearchParams({ household_id: householdId })}` : ""}`,
+  ),
+  generateShoppingList: (householdId) => request(
+    `/api/v1/shopping-list/generate?${new URLSearchParams({ household_id: householdId })}`,
+    { method: "POST" },
+  ),
+  addShoppingListEntry: (householdId, body) => request(
+    `/api/v1/shopping-list/entries?${new URLSearchParams({ household_id: householdId })}`,
+    { method: "POST", body },
+  ),
+  updateShoppingListEntry: (householdId, entryId, body) => request(
+    `/api/v1/shopping-list/entries/${entryId}?${new URLSearchParams({ household_id: householdId })}`,
+    { method: "PATCH", body },
+  ),
+  removeShoppingListEntry: (householdId, entryId) => request(
+    `/api/v1/shopping-list/entries/${entryId}?${new URLSearchParams({ household_id: householdId })}`,
+    { method: "DELETE" },
+  ),
+  clearShoppingList: (householdId) => request(
+    `/api/v1/shopping-list?${new URLSearchParams({ household_id: householdId })}`,
+    { method: "DELETE" },
+  ),
 };
