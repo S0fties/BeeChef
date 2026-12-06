@@ -3,6 +3,8 @@ import { UsersRound } from 'lucide-react'
 import AddFriendDialog from '../components/social/AddFriendDialog.jsx'
 import FriendsPanel from '../components/social/FriendsPanel.jsx'
 import FriendRequestsDialog from '../components/social/FriendRequestsDialog.jsx'
+import GlobalFeed from '../components/social/GlobalFeed.jsx'
+import { useGlobalFeed } from '../hooks/useGlobalFeed'
 import { api } from '../services/api'
 
 const feeds = [
@@ -12,6 +14,7 @@ const feeds = [
 
 function SocialPage() {
   const [activeFeed, setActiveFeed] = useState('global')
+  const globalFeed = useGlobalFeed()
   const [isFriendsListOpen, setIsFriendsListOpen] = useState(false)
   const [isAddFriendOpen, setIsAddFriendOpen] = useState(false)
   const [isRequestsOpen, setIsRequestsOpen] = useState(false)
@@ -308,7 +311,20 @@ function SocialPage() {
         className="min-h-[calc(100dvh-190px)]"
         role="tabpanel"
         aria-label={`${activeFeed} feed`}
-      />
+      >
+        {activeFeed === 'global' && (
+          <GlobalFeed
+            posts={globalFeed.posts}
+            loading={globalFeed.loading}
+            error={globalFeed.error}
+            hasMore={globalFeed.hasMore}
+            loadingMore={globalFeed.loadingMore}
+            loadMoreError={globalFeed.loadMoreError}
+            onRetry={globalFeed.reload}
+            onLoadMore={globalFeed.loadMore}
+          />
+        )}
+      </div>
 
       {isFriendsListOpen && (
         <FriendsPanel

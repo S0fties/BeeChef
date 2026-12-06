@@ -38,6 +38,26 @@ async function request(path, { method = "GET", body, auth = true } = {}) {
   return data;
 }
 
+// <img src> cannot send the Authorization header, so protected images are
+// downloaded here and shown through an object URL instead.
+async function requestBlob(path) {
+  const headers = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const res = await fetch(`${API_URL}${path}`, { method: "GET", headers });
+  if (!res.ok) throw new ApiError(res.status, "Could not load the image");
+  return res.blob();
+}
+
+function feedQuery({ beforeId, limit } = {}) {
+  const params = new URLSearchParams();
+  if (beforeId != null) params.set("before_id", beforeId);
+  if (limit != null) params.set("limit", limit);
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
 export const api = {
   register: (body)       => request("/api/v1/auth/register", { method: "POST", body, auth: false }),
   login: (body)          => request("/api/v1/auth/login", { method: "POST", body, auth: false }),
@@ -94,4 +114,8 @@ export const api = {
   declineInvitation: (invitationId)  => request(`/api/v1/invitations/${invitationId}/decline`, {
     method: "POST",
   }),
+
+  // Global Feed, newest first. Pass the previous page's next_before_id as beforeId.
+  listMealPosts: (options) => request(`/api/v1/posts${feedQuery(options)}`),
+  fetchImage: (path)       => requestBlob(path),
 };
