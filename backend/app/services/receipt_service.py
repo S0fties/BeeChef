@@ -24,6 +24,7 @@ from app.schemas.receipt import (
     ReceiptScanResponse,
     ReceiptUploadResponse,
 )
+from app.services.image_validation import sniff_image_type
 from app.services.inventory_service import _serialize_inventory_entry
 from app.services.receipt_scanner import (
     ExtractedLine,
@@ -52,16 +53,6 @@ FUZZY_CUTOFF = 0.85  # last-resort name match; "Lemon" -> "Melon" does not pass
 
 # ---------- Step 1 / E1: image validation ----------
 
-def _sniff_image_type(data: bytes) -> str | None:
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
-
-
 def read_and_validate_image(file: UploadFile) -> tuple[bytes, str]:
     """Return (bytes, real media type) or raise 400/413. Trusts file content, not the header."""
     if file.content_type not in settings.ALLOWED_IMAGE_TYPES:
@@ -78,7 +69,7 @@ def read_and_validate_image(file: UploadFile) -> tuple[bytes, str]:
             status.HTTP_413_CONTENT_TOO_LARGE,
             f"Receipt image exceeds the {settings.MAX_FILE_SIZE_MB} MB limit.",
         )
-    media_type = _sniff_image_type(data)
+    media_type = sniff_image_type(data)
     if media_type is None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
