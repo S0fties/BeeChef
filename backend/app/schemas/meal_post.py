@@ -35,3 +35,14 @@ class MealPostRead(BaseModel):
     created_at: datetime
     author: MealPostAuthor
     image_url: str | None
+
+
+class MealFeedPage(BaseModel):
+    """One page of a feed, newest first.
+
+    Pass ``next_before_id`` as ``before_id`` to get the next page; it is null
+    on the last page.
+    """
+
+    items: list[MealPostRead]
+    next_before_id: int | None

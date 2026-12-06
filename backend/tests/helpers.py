@@ -6,6 +6,7 @@ from app.models.household import Household
 from app.models.household_member import HouseholdMember, HouseholdRole
 from app.models.friend_request import FriendRequest, FriendRequestStatus
 from app.models.invitation import Invitation, InvitationStatus
+from app.models.meal_post import MealImage, MealPost
 from app.models.user import User
 
 PASSWORD = "correct-horse-battery"
@@ -107,3 +108,17 @@ def add_friendship(db_session, requester_user_id, recipient_user_id) -> FriendRe
     db_session.add(request)
     db_session.commit()
     return request
+
+def add_meal_post(
+    db_session, author_user_id, household_id, title="Tomato pasta", image=None
+) -> MealPost:
+    """Insert a post directly. `image` is an optional (bytes, mime_type) pair."""
+    post = MealPost(
+        author_user_id=author_user_id,
+        household_id=household_id,
+        title=title,
+        image=MealImage(image_data=image[0], mime_type=image[1]) if image else None,
+    )
+    db_session.add(post)
+    db_session.commit()
+    return post

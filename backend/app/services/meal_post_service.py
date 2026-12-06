@@ -3,13 +3,14 @@
 import logging
 
 from fastapi import HTTPException, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.meal_post import MealImage, MealPost
 from app.models.user import User
-from app.schemas.meal_post import MealPostAuthor, MealPostRead
+from app.schemas.meal_post import MealFeedPage, MealPostAuthor, MealPostRead
 from app.services import household_service
 from app.services.image_validation import sniff_image_type
 
@@ -89,3 +90,43 @@ def publish_meal(
 
     db.refresh(post)
     return to_read(post, author, has_image=image is not None)
+
+
+def list_global_feed(
+    db: Session, limit: int, before_id: int | None = None
+) -> MealFeedPage:
+    """Return one page of every user's posts, newest first.
+
+    Ids grow with every insert, so ordering by id is the same as ordering by
+    publish time, and "id < before_id" picks up exactly where the last page
+    ended (keyset pagination). The photo table is only joined to check whether
+    a photo exists; image bytes are never loaded here.
+    """
+    query = (
+        select(MealPost, User, MealImage.id)
+        .join(User, User.id == MealPost.author_user_id)
+        .outerjoin(MealImage, MealImage.post_id == MealPost.id)
+        .order_by(MealPost.id.desc())
+        # One extra row tells us whether another page exists.
+        .limit(limit + 1)
+    )
+    if before_id is not None:
+        query = query.where(MealPost.id < before_id)
+
+    rows = db.execute(query).all()
+    has_more = len(rows) > limit
+    items = [
+        to_read(post, author, has_image=image_id is not None)
+        for post, author, image_id in rows[:limit]
+    ]
+    return MealFeedPage(
+        items=items,
+        next_before_id=items[-1].id if has_more else None,
+    )
+
+
+def get_image_or_404(db: Session, post_id: int) -> MealImage:
+    image = db.scalar(select(MealImage).where(MealImage.post_id == post_id))
+    if image is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Image not found")
+    return image
