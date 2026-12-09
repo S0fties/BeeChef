@@ -16,3 +16,4 @@ python-multipart
 
 # --- AI & Vision ---
 google-genai
+httpx  # Groq recipe generation (OpenAI-compatible HTTP API)

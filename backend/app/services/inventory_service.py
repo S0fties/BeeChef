@@ -331,13 +331,16 @@ def create_inventory_entry(
         is_available = payload.is_available
     else:
         quantity = payload.quantity
+        if quantity == 0:
+            # An ingredient with nothing left is not kept in the inventory.
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Enter an amount above 0 to add this item.",
+            )
         unit = payload.unit if quantity is not None else None
         if quantity is not None and unit is None:
             unit = item.default_unit
-        if quantity == 0:
-            is_available = False
-        else:
-            is_available = payload.is_available
+        is_available = payload.is_available
 
     entry = InventoryEntry(
         household_id=household_id,
@@ -407,6 +410,16 @@ def update_inventory_entry(
             entry.is_available = updates["is_available"]
         elif "quantity" in updates and entry.quantity is not None:
             entry.is_available = entry.quantity > 0
+
+        # Used up (0 or less): the ingredient leaves the inventory instead of showing
+        # "0 eggs", the same as when an approved recipe uses it up.
+        if "quantity" in updates and entry.quantity is not None and entry.quantity <= 0:
+            removed = _serialize_inventory_entry(entry, item).model_copy(
+                update={"quantity": 0, "is_available": False, "removed": True}
+            )
+            db.delete(entry)
+            db.commit()
+            return removed
 
     db.commit()
     db.refresh(entry)

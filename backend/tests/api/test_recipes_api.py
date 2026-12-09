@@ -1,45 +1,73 @@
-"""API tests for modular AI recipe generation, tag search (&& and @>), forking, and favorites."""
+"""API tests for recipe generation (FR-19, FR-25 - FR-27), lists, forking and favorites.
+
+The review side (approve / reject / edit / inventory deduction, FR-28 - FR-33) is in
+test_recipe_review_api.py.
+"""
 
 from uuid import uuid4
 
 import pytest
 
 from app.main import app
-# ASSUMED model paths / constructors: adapt to your project.
+from app.core.config import settings
 from app.models import Household, HouseholdMember
-from app.models.item import Item
+from app.models.item import Item, ItemType
 from app.models.preferences import (
     PrefLevel,
     UserAllergyItem,
     UserAllergyLabel,
     UserItemPreference,
 )
-from app.models.recipe import FavoriteMeal, Recipe
+from app.models.inventory_entry import InventoryEntry
+from app.models.recipe import FavoriteMeal, Recipe, RecipeStatus
 from app.schemas.recipe_ai import (
     ActionType,
     RecipeBlock,
+    RecipeIngredient,
     RecipeStep,
     RecipeTag,
     StepParameter,
     StructuredRecipe,
 )
-from app.services.recipe_generator import RecipeGenerationError, get_recipe_generator
+from app.services.recipe_generator import (
+    NoRecipeSuggestionError,
+    RecipeGenerationError,
+    get_recipe_generator,
+)
 from tests.helpers import register_and_login
 
 
 class FakeRecipeGenerator:
-    """Deterministic fake generator for testing POST /api/recipes/generate."""
+    """Deterministic fake generator for testing POST /api/recipes/generate.
 
-    def __init__(self, result=None, error=None):
+    ``result`` is returned on every call; ``results`` gives one answer per call
+    (an exception in it is raised instead).
+    """
+
+    def __init__(self, result=None, error=None, results=None):
         self.result = result
         self.error = error
+        self.results = list(results) if results is not None else None
         self.calls = []
 
     def generate(self, prompt: str, preferences=None):
         self.calls.append({"prompt": prompt, "preferences": preferences})
         if self.error is not None:
             raise self.error
+        if self.results is not None:
+            answer = self.results.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
         return self.result
+
+
+def _three_recipes():
+    return [
+        _make_structured_recipe(title="Crispy Tofu Rice Bowl"),
+        _make_structured_recipe(title="Tofu Noodle Soup"),
+        _make_structured_recipe(title="Tofu Lettuce Wraps"),
+    ]
 
 
 def _make_structured_recipe(
@@ -132,8 +160,14 @@ def _make_household(db_session, *user_ids: int) -> int:
     return household.id
 
 
-def _make_item(db_session, name: str, category: str = "other", subcategory: str = "other_than_other") -> int:
-    item = Item(name=name, category=category, subcategory=subcategory)
+def _make_item(
+    db_session,
+    name: str,
+    category: str = "other",
+    subcategory: str = "other_than_other",
+    item_type: ItemType = ItemType.INGREDIENT,
+) -> int:
+    item = Item(name=name, category=category, subcategory=subcategory, item_type=item_type)
     db_session.add(item)
     db_session.commit()
     db_session.refresh(item)
@@ -146,20 +180,21 @@ def test_generate_recipe_validates_persists_jsonb_and_returns_201(
     client, db_session, install_generator
 ):
     user_id, headers = register_and_login(client, email="gen@example.com")
-    fake = install_generator(FakeRecipeGenerator(result=_make_structured_recipe()))
+    fake = install_generator(FakeRecipeGenerator(result=_three_recipes()))
 
-    res = client.post(
-        "/api/recipes/generate",
-        headers=headers,
-        json={
-            "prompt": "Make a quick high-protein vegan tofu bowl",
-            "is_public": True,
-        },
-    )
+    res = client.post("/api/recipes/generate", headers=headers, json={"is_public": True})
 
     assert res.status_code == 201
-    data = res.json()
+    suggestions = res.json()
+    assert [r["title"] for r in suggestions] == [
+        "Crispy Tofu Rice Bowl", "Tofu Noodle Soup", "Tofu Lettuce Wraps",
+    ]
+    # The 3 meals of one request form one batch and wait for a decision.
+    assert len({r["suggestion_group_id"] for r in suggestions}) == 1
+    assert {r["status"] for r in suggestions} == {"suggested"}
+    data = suggestions[0]
     assert data["user_id"] == user_id
+    assert data["servings"] == 2
     assert data["title"] == "Crispy Tofu Rice Bowl"
     assert data["total_prep_minutes"] == 20
     assert data["tags"] == ["vegan", "quick", "high_protein"]
@@ -169,9 +204,11 @@ def test_generate_recipe_validates_persists_jsonb_and_returns_201(
     assert data["blocks"][1]["is_assembly"] is True
     assert data["blocks"][1]["steps"][0]["parameters"]["target_block_ids"] == ["tofu_block"]
 
-    assert len(fake.calls) == 1
-    # Nobody selected: the generator runs without preferences.
-    assert fake.calls[0]["preferences"] is None
+    assert len(fake.calls) == 1  # 3 good meals: no second request
+    # Nobody selected: the generator gets the kitchen and options, but no members.
+    context = fake.calls[0]["preferences"]
+    assert "members" not in context
+    assert context["count"] == 3
 
     saved = db_session.get(Recipe, data["meal_id"])
     assert saved is not None
@@ -234,11 +271,11 @@ def test_generate_recipe_with_empty_member_ids_sends_no_preferences(
     res = client.post(
         "/api/recipes/generate",
         headers=headers,
-        json={"prompt": "Anything", "household_id": household_id, "member_ids": []},
+        json={"household_id": household_id, "member_ids": []},
     )
 
     assert res.status_code == 201
-    assert fake.calls[0]["preferences"] is None
+    assert "members" not in fake.calls[0]["preferences"]
 
 
 def test_generate_recipe_rejects_member_outside_household(
@@ -318,11 +355,13 @@ def test_generate_recipe_ignores_removed_tags_and_preferences_fields(
     res = client.post(
         "/api/recipes/generate",
         headers=headers,
-        json={"prompt": "Dinner", "tags": ["vegan"], "preferences": {"spice": "mild"}},
+        json={"tags": ["vegan"], "preferences": {"spice": "mild"}},
     )
 
     assert res.status_code == 201
-    assert fake.calls[0]["preferences"] is None
+    context = fake.calls[0]["preferences"]
+    assert "members" not in context and "tags" not in context and "spice" not in str(context)
+    assert context["diets"] == []
 
 
 def test_generate_recipe_rejects_unauthenticated(client):
@@ -330,14 +369,14 @@ def test_generate_recipe_rejects_unauthenticated(client):
     assert res.status_code == 401
 
 
-def test_generate_recipe_returns_501_for_unimplemented_stub(client):
+def test_generate_recipe_returns_503_when_no_ai_provider_is_configured(client, monkeypatch):
     _, headers = register_and_login(client, email="stub@example.com")
-    res = client.post(
-        "/api/recipes/generate",
-        headers=headers,
-        json={"prompt": "Make pasta"},
-    )
-    assert res.status_code == 501
+    monkeypatch.setattr(settings, "GROQ_API_KEY", None)
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", None)
+
+    res = client.post("/api/recipes/generate", headers=headers, json={})
+
+    assert res.status_code == 503
 
 
 def test_generate_recipe_returns_502_on_invalid_ai_output(client, install_generator):
@@ -526,3 +565,332 @@ def test_favorite_meals_crud_and_isolation(client, db_session):
     assert del_res.status_code == 204
     assert client.delete(f"/api/recipes/{meal.meal_id}/favorite", headers=user_headers).status_code == 204
     assert client.get("/api/recipes/favorites", headers=user_headers).json() == []
+
+# ---------- Generation filters (UI-05) ----------
+
+def test_generate_drops_suggestions_that_break_diet_or_time_filters(client, install_generator):
+    _, headers = register_and_login(client, email="filters@example.com")
+    # The fake recipe is vegan and takes 20 minutes.
+    fake = install_generator(FakeRecipeGenerator(result=[_make_structured_recipe()]))
+
+    too_slow = client.post(
+        "/api/recipes/generate", headers=headers, json={"max_prep_minutes": 15}
+    )
+    assert too_slow.status_code == 422
+    assert "limit 15" in too_slow.json()["detail"]
+
+    not_gluten_free = client.post(
+        "/api/recipes/generate", headers=headers, json={"diets": ["gluten_free"]}
+    )
+    assert not_gluten_free.status_code == 422
+
+    # A vegan dish also fits "vegetarian" and "dairy-free".
+    ok = client.post(
+        "/api/recipes/generate",
+        headers=headers,
+        json={
+            "diets": ["vegetarian", "dairy_free"],
+            "meal_types": ["soup"],
+            "max_prep_minutes": 30,
+            "servings": 4,
+        },
+    )
+    assert ok.status_code == 201, ok.text
+    assert ok.json()[0]["servings"] == 4
+
+    options = fake.calls[-1]["preferences"]
+    assert options["diets"] == ["vegetarian", "dairy_free"]
+    assert options["meal_types"] == ["soup"]
+    assert options["servings"] == 4
+    assert options["max_prep_minutes"] == 30
+
+
+def test_generate_keeps_recipes_needing_missing_appliances_only_when_allowed(
+    client, install_generator
+):
+    _, headers = register_and_login(client, email="appliances@example.com")
+    needs_oven = _make_structured_recipe(title="Oven Tofu").model_copy(
+        update={"required_appliances": ["Oven"]}
+    )
+    install_generator(FakeRecipeGenerator(result=[needs_oven]))
+
+    refused = client.post("/api/recipes/generate", headers=headers, json={})
+    assert refused.status_code == 422
+    assert "needs Oven" in refused.json()["detail"]
+
+    allowed = client.post(
+        "/api/recipes/generate", headers=headers, json={"allow_missing_appliances": True}
+    )
+    assert allowed.status_code == 201, allowed.text
+    assert allowed.json()[0]["missing_appliances"] == ["Oven"]
+
+
+# ---------- In progress / history lists ----------
+
+def test_list_recipes_filters_by_review_status(client, db_session):
+    owner_id, headers = register_and_login(client, email="status@example.com")
+    waiting = _seed_recipe(db_session, owner_id, "Waiting Soup", ["soup"], is_public=False)
+    cooked = _seed_recipe(db_session, owner_id, "Cooked Stew", ["dinner"], is_public=False)
+    rejected = _seed_recipe(db_session, owner_id, "Rejected Salad", ["salad"], is_public=False)
+    cooked.status = RecipeStatus.APPROVED
+    rejected.status = RecipeStatus.REJECTED
+    db_session.commit()
+
+    in_progress = client.get(
+        "/api/recipes",
+        headers=headers,
+        params=[("only_mine", "true"), ("status", "suggested")],
+    )
+    assert in_progress.status_code == 200
+    assert [r["title"] for r in in_progress.json()] == [waiting.title]
+
+    history = client.get(
+        "/api/recipes",
+        headers=headers,
+        params=[("only_mine", "true"), ("status", "approved")],
+    )
+    assert history.status_code == 200
+    assert [r["title"] for r in history.json()] == [cooked.title]
+
+
+# ---------- Approval: used-up ingredients leave the inventory ----------
+
+def test_approve_removes_inventory_entries_that_reach_zero(client, db_session):
+    user_id, headers = register_and_login(client, email="eggs@example.com")
+    household_id = _make_household(db_session, user_id)
+    eggs_id = _make_item(db_session, "Eggs")
+    flour_id = _make_item(db_session, "Flour")
+    db_session.add_all(
+        [
+            InventoryEntry(household_id=household_id, item_id=eggs_id, quantity=2, unit="piece"),
+            InventoryEntry(household_id=household_id, item_id=flour_id, quantity=500, unit="g"),
+        ]
+    )
+    recipe = _seed_recipe(db_session, user_id, "Pancakes", ["breakfast"], is_public=False)
+    recipe.household_id = household_id
+    recipe.ingredients = [
+        {"item_id": eggs_id, "name": "Eggs", "quantity": 2, "unit": "piece", "missing": False},
+        {"item_id": flour_id, "name": "Flour", "quantity": 200, "unit": "g", "missing": False},
+    ]
+    db_session.commit()
+
+    res = client.post(f"/api/recipes/{recipe.meal_id}/approve", headers=headers)
+    assert res.status_code == 200, res.text
+    lines = {line["name"]: line for line in res.json()["deductions"]}
+    assert lines["Eggs"]["remaining"] == 0
+    assert lines["Flour"]["remaining"] == 300
+
+    db_session.expire_all()
+    entries = {
+        entry.item_id: entry
+        for entry in db_session.query(InventoryEntry).filter_by(household_id=household_id)
+    }
+    assert eggs_id not in entries  # used up: removed, not left as "0 eggs"
+    assert entries[flour_id].quantity == 300
+
+    # Repeating the approval deducts nothing again (FR-32).
+    again = client.post(f"/api/recipes/{recipe.meal_id}/approve", headers=headers)
+    assert again.status_code == 200
+    assert again.json()["already_processed"] is True
+    db_session.expire_all()
+    assert db_session.get(InventoryEntry, entries[flour_id].id).quantity == 300
+
+
+# ---------- Generation context and outcomes (FR-19, FR-25 - FR-27, UC A1 / E1) ----------
+
+def _stocked_household(db_session, user_id):
+    """A household with two available ingredients, one used-up flag and two appliances."""
+    household_id = _make_household(db_session, user_id)
+    eggs = _make_item(db_session, "Gen Eggs")
+    rice = _make_item(db_session, "Gen Rice")
+    saffron = _make_item(db_session, "Gen Saffron")
+    oven = _make_item(db_session, "Gen Oven", item_type=ItemType.APPLIANCE)
+    blender = _make_item(db_session, "Gen Blender", item_type=ItemType.APPLIANCE)
+    db_session.add_all(
+        [
+            InventoryEntry(household_id=household_id, item_id=eggs, quantity=6, unit="piece"),
+            InventoryEntry(household_id=household_id, item_id=rice, quantity=1, unit="kg"),
+            # Not available: must not be offered to the AI.
+            InventoryEntry(household_id=household_id, item_id=saffron, is_available=False),
+            InventoryEntry(household_id=household_id, item_id=oven),
+            InventoryEntry(household_id=household_id, item_id=blender, is_available=False),
+        ]
+    )
+    db_session.commit()
+    return household_id, {"eggs": eggs, "rice": rice}
+
+
+def _inventory_snapshot(db_session, household_id):
+    db_session.expire_all()
+    return sorted(
+        (entry.item_id, entry.quantity, entry.is_available)
+        for entry in db_session.query(InventoryEntry).filter_by(household_id=household_id)
+    )
+
+
+def test_generate_sends_household_inventory_and_appliances(client, db_session, install_generator):
+    """FR-19 / FR-25: the request carries the household's current stock and appliances."""
+    user_id, headers = register_and_login(client, email="context@example.com")
+    household_id, items = _stocked_household(db_session, user_id)
+    fake = install_generator(FakeRecipeGenerator(result=_three_recipes()))
+
+    res = client.post(
+        "/api/recipes/generate",
+        headers=headers,
+        json={"household_id": household_id, "allow_missing_ingredients": True},
+    )
+
+    assert res.status_code == 201, res.text
+    context = fake.calls[0]["preferences"]
+    assert context["inventory"] == [
+        {"item_id": items["eggs"], "name": "Gen Eggs", "quantity": 6.0, "unit": "piece"},
+        {"item_id": items["rice"], "name": "Gen Rice", "quantity": 1.0, "unit": "kg"},
+    ]
+    assert context["appliances"] == ["Gen Oven"]  # the unavailable blender is left out
+    assert context["allow_missing_ingredients"] is True
+    assert all(r["household_id"] == household_id for r in res.json())
+
+
+def test_generate_failure_leaves_inventory_unchanged(client, db_session, install_generator):
+    """FR-27 / UC E1: the service fails, the user is told, nothing is changed or saved."""
+    user_id, headers = register_and_login(client, email="down@example.com")
+    household_id, _ = _stocked_household(db_session, user_id)
+    before = _inventory_snapshot(db_session, household_id)
+    install_generator(FakeRecipeGenerator(error=RecipeGenerationError("The service is busy.")))
+
+    res = client.post("/api/recipes/generate", headers=headers, json={"household_id": household_id})
+
+    assert res.status_code == 502
+    assert "inventory was not changed" in res.json()["detail"]
+    assert _inventory_snapshot(db_session, household_id) == before
+    assert db_session.query(Recipe).filter_by(user_id=user_id).count() == 0
+
+
+def test_generate_without_suggestions_informs_the_user(client, db_session, install_generator):
+    """UC A1: no suggestions -> clear message, inventory unchanged."""
+    user_id, headers = register_and_login(client, email="nothing@example.com")
+    household_id, _ = _stocked_household(db_session, user_id)
+    before = _inventory_snapshot(db_session, household_id)
+    install_generator(
+        FakeRecipeGenerator(error=NoRecipeSuggestionError("Only eggs and rice are left."))
+    )
+
+    res = client.post("/api/recipes/generate", headers=headers, json={"household_id": household_id})
+
+    assert res.status_code == 422
+    assert "No recipe suggestions are available" in res.json()["detail"]
+    assert _inventory_snapshot(db_session, household_id) == before
+
+
+def test_generate_marks_ingredients_the_household_lacks_as_missing(
+    client, db_session, install_generator
+):
+    """An item id that is not in this household's stock is never deducted: it is "missing"."""
+    user_id, headers = register_and_login(client, email="lacks@example.com")
+    household_id, items = _stocked_household(db_session, user_id)
+    elsewhere = _make_item(db_session, "Gen Truffle")  # in the catalog, not in this house
+    recipe = _make_structured_recipe(title="Truffle Eggs").model_copy(
+        update={
+            "ingredients": [
+                RecipeIngredient(item_id=items["eggs"], name="eggs", quantity=2, unit="piece"),
+                RecipeIngredient(item_id=elsewhere, name="Gen Truffle", quantity=10, unit="g"),
+            ]
+        }
+    )
+    install_generator(FakeRecipeGenerator(result=[recipe]))
+
+    refused = client.post(
+        "/api/recipes/generate", headers=headers, json={"household_id": household_id}
+    )
+    assert refused.status_code == 422  # buying was not allowed
+    assert "ingredients you do not have" in refused.json()["detail"]
+
+    allowed = client.post(
+        "/api/recipes/generate",
+        headers=headers,
+        json={"household_id": household_id, "allow_missing_ingredients": True},
+    )
+    assert allowed.status_code == 201, allowed.text
+    eggs, truffle = allowed.json()[0]["ingredients"]
+    assert eggs == {
+        "item_id": items["eggs"], "name": "Gen Eggs", "quantity": 2.0, "unit": "piece",
+        "missing": False,
+    }
+    assert truffle["item_id"] is None and truffle["missing"] is True
+
+
+def test_regenerate_replaces_undecided_suggestions_and_avoids_repeats(
+    client, db_session, install_generator
+):
+    user_id, headers = register_and_login(client, email="again@example.com")
+    household_id, _ = _stocked_household(db_session, user_id)
+    fake = install_generator(
+        FakeRecipeGenerator(
+            results=[
+                _three_recipes(),
+                [
+                    _make_structured_recipe(title="Egg Fried Rice"),
+                    _make_structured_recipe(title="Rice Pudding"),
+                    _make_structured_recipe(title="Shakshuka"),
+                ],
+            ]
+        )
+    )
+    body = {"household_id": household_id}
+
+    first = client.post("/api/recipes/generate", headers=headers, json=body)
+    second = client.post("/api/recipes/generate", headers=headers, json=body)
+
+    assert first.status_code == second.status_code == 201
+    # The first batch was never decided on, so the second one replaced it.
+    titles = {
+        recipe.title for recipe in db_session.query(Recipe).filter_by(user_id=user_id)
+    }
+    assert titles == {"Egg Fried Rice", "Rice Pudding", "Shakshuka"}
+    # ...and the AI was told not to suggest those meals again.
+    assert {"Crispy Tofu Rice Bowl", "Tofu Noodle Soup", "Tofu Lettuce Wraps"} <= set(
+        fake.calls[1]["preferences"]["avoid_titles"]
+    )
+
+
+def test_generate_asks_again_when_fewer_than_three_meals_are_usable(
+    client, db_session, install_generator
+):
+    user_id, headers = register_and_login(client, email="topup@example.com")
+    household_id, _ = _stocked_household(db_session, user_id)
+    fake = install_generator(
+        FakeRecipeGenerator(
+            results=[
+                [_make_structured_recipe(title="Only One")],
+                [
+                    _make_structured_recipe(title="Second Meal"),
+                    _make_structured_recipe(title="Third Meal"),
+                ],
+            ]
+        )
+    )
+
+    res = client.post("/api/recipes/generate", headers=headers, json={"household_id": household_id})
+
+    assert res.status_code == 201
+    assert [r["title"] for r in res.json()] == ["Only One", "Second Meal", "Third Meal"]
+    top_up = fake.calls[1]["preferences"]
+    assert top_up["count"] == 2
+    assert "Only One" in top_up["avoid_titles"]
+
+
+def test_generate_keeps_what_it_has_when_the_second_request_fails(
+    client, db_session, install_generator
+):
+    user_id, headers = register_and_login(client, email="partial@example.com")
+    household_id, _ = _stocked_household(db_session, user_id)
+    install_generator(
+        FakeRecipeGenerator(
+            results=[[_make_structured_recipe(title="Lonely Meal")], RecipeGenerationError("busy")]
+        )
+    )
+
+    res = client.post("/api/recipes/generate", headers=headers, json={"household_id": household_id})
+
+    assert res.status_code == 201
+    assert [r["title"] for r in res.json()] == ["Lonely Meal"]

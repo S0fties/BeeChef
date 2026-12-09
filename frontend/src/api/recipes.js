@@ -46,8 +46,42 @@ export async function generateRecipe(payload) {
   })
 }
 
-export async function fetchRecipes({ tags = [], matchAll = false, onlyMine = false } = {}) {
+// Quick filters of the generation form (UI-05); values match the backend's
+// RecipeGenerateRequest.diets / meal_types.
+export const DIET_FILTER_OPTIONS = [
+  { value: 'vegan', label: 'Vegan' },
+  { value: 'vegetarian', label: 'Vegetarian' },
+  { value: 'gluten_free', label: 'Gluten-free' },
+  { value: 'dairy_free', label: 'Dairy-free' },
+]
+
+export const MEAL_FILTER_OPTIONS = [
+  { value: 'meat', label: 'Meat dishes' },
+  { value: 'stew', label: 'Stews' },
+  { value: 'soup', label: 'Soup only' },
+  { value: 'bread_pastry', label: 'Breads & pastries' },
+  { value: 'dessert', label: 'Dessert only' },
+]
+
+// '' = any time; otherwise the maximum total preparation time in minutes.
+export const COOKING_TIME_OPTIONS = [
+  { value: '', label: 'Any time' },
+  { value: '15', label: 'Up to 15 min' },
+  { value: '30', label: 'Up to 30 min' },
+  { value: '45', label: 'Up to 45 min' },
+  { value: '60', label: 'Up to 1 hour' },
+  { value: '120', label: 'Up to 2 hours' },
+]
+
+// statuses: review states to list ('suggested' = in progress, 'approved' = history).
+export async function fetchRecipes({
+  tags = [],
+  matchAll = false,
+  onlyMine = false,
+  statuses = [],
+} = {}) {
   const params = new URLSearchParams()
+  statuses.forEach((value) => params.append('status', value))
   tags.forEach((tag) => {
     if (tag) params.append('tags', tag)
   })
@@ -97,5 +131,20 @@ export async function addFavoriteMeal(mealId) {
 export async function removeFavoriteMeal(mealId) {
   return fetchWithAuth(`${RECIPES_BASE}/${mealId}/favorite`, {
     method: 'DELETE',
+  })
+}
+
+// Approve a suggested recipe: the backend deducts its ingredients from inventory once.
+// Returns { recipe, already_processed, deductions }.
+export async function approveRecipe(mealId) {
+  return fetchWithAuth(`${RECIPES_BASE}/${mealId}/approve`, {
+    method: 'POST',
+  })
+}
+
+// Reject a suggested recipe; inventory is never changed.
+export async function rejectRecipe(mealId) {
+  return fetchWithAuth(`${RECIPES_BASE}/${mealId}/reject`, {
+    method: 'POST',
   })
 }

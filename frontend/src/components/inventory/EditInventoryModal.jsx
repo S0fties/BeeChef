@@ -22,11 +22,13 @@ function EditInventoryModal({ entry, onClose, onSave }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    const parsedQty = !isAppliance && trackByQuantity ? Number(quantity) : null
-    if (!isAppliance && trackByQuantity && (Number.isNaN(parsedQty) || parsedQty < 0)) {
-      setError('Please enter a valid non-negative quantity.')
+    const rawQty = !isAppliance && trackByQuantity ? Number(quantity) : null
+    if (!isAppliance && trackByQuantity && (quantity === '' || Number.isNaN(rawQty))) {
+      setError('Please enter a valid quantity.')
       return
     }
+    // 0 or less means it is used up: the backend removes it from the inventory.
+    const parsedQty = rawQty === null ? null : Math.max(0, rawQty)
 
     setSubmitting(true)
     setError('')
@@ -125,12 +127,16 @@ function EditInventoryModal({ entry, onClose, onSave }) {
                 <input
                   id="edit-item-quantity"
                   type="number"
-                  min="0"
                   step="any"
                   value={quantity}
                   onChange={(e) => setQuantity(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-[#d4ddd0] bg-white px-3 py-2 text-sm text-[#253b2d]"
                 />
+                {quantity !== '' && Number(quantity) <= 0 && (
+                  <p className="m-0 mt-1 text-xs text-[#a15c07]">
+                    Saving 0 removes this item from your inventory.
+                  </p>
+                )}
               </div>
               <div>
                 <label

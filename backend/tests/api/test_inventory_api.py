@@ -96,23 +96,39 @@ def test_inventory_crud_lifecycle_and_default_unit(client, db_session):
     assert len(list_loc.json()) == 1
     assert list_loc.json()[0]["item"]["name"] == "Air Fryer"
 
-    # 5. Update inventory entry (quantity -> 0 automatically sets is_available=False)
+    # 5. Update inventory entry
     patch_res = client.patch(
         f"{INVENTORY_URL}/{entry['id']}",
-        json={"quantity": 0, "location": "pantry"},
+        json={"quantity": 50, "location": "pantry"},
         headers=headers,
     )
     assert patch_res.status_code == 200
     updated = patch_res.json()
-    assert updated["quantity"] == 0.0
-    assert updated["is_available"] is False
+    assert updated["quantity"] == 50.0
+    assert updated["is_available"] is True
     assert updated["location"] == "pantry"
+    assert updated["removed"] is False
 
-    # 6. Delete inventory entry
-    del_res = client.delete(f"{INVENTORY_URL}/{entry['id']}", headers=headers)
+    # 6. Quantity 0 (or less) uses the ingredient up: the entry is removed
+    used_up = client.patch(
+        f"{INVENTORY_URL}/{entry['id']}", json={"quantity": 0}, headers=headers
+    )
+    assert used_up.status_code == 200
+    assert used_up.json()["removed"] is True
+    assert used_up.json()["quantity"] == 0.0
+    assert client.get(f"{INVENTORY_URL}/{entry['id']}", headers=headers).status_code == 404
+
+    # An ingredient cannot be added with nothing in stock
+    zero_create = client.post(
+        INVENTORY_URL, json={"item_id": entry["item_id"], "quantity": 0}, headers=headers
+    )
+    assert zero_create.status_code == 400
+
+    # 7. Delete inventory entry
+    del_res = client.delete(f"{INVENTORY_URL}/{app_entry['id']}", headers=headers)
     assert del_res.status_code == 204
 
-    get_deleted = client.get(f"{INVENTORY_URL}/{entry['id']}", headers=headers)
+    get_deleted = client.get(f"{INVENTORY_URL}/{app_entry['id']}", headers=headers)
     assert get_deleted.status_code == 404
 
 

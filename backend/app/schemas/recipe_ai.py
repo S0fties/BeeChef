@@ -2,8 +2,18 @@
 
 from enum import Enum
 
-from pydantic import BaseModel, Field
+from typing import Literal
 
+from pydantic import BaseModel, Field, field_validator
+
+IngredientUnit = Literal["g", "kg", "ml", "l", "piece", "pack", "tbsp", "tsp", "cup"]
+
+# NOTE: these models are also Gemini's response_schema. Gemini rejects "greater than"
+# rules (gt= / exclusiveMinimum), so use ge= and turn a 0 into None in a validator.
+
+
+def _zero_to_none(value: float | None) -> float | None:
+    return None if value == 0 else value
 
 class ActionType(str, Enum):
     """Expressive culinary actions used in modular recipe steps."""
@@ -126,10 +136,12 @@ class RecipeTag(str, Enum):
 class StepParameter(BaseModel):
     """Optional typed execution parameters for a single recipe step."""
 
-    thickness_cm: float | None = Field(default=None, gt=0)
+    thickness_cm: float | None = Field(default=None, ge=0)
     duration_sec: int | None = Field(default=None, ge=0)
     heat_level: str | None = None
     target_block_ids: list[str] | None = None
+
+    _thickness_zero_to_none = field_validator("thickness_cm")(_zero_to_none)
 
 
 class RecipeStep(BaseModel):
@@ -150,6 +162,21 @@ class RecipeBlock(BaseModel):
     is_assembly: bool = False
     steps: list[RecipeStep] = Field(min_length=1)
 
+class RecipeIngredient(BaseModel):
+    """One ingredient line: shown for review and used for inventory deduction.
+
+    ``item_id`` is the catalog item from the household inventory. ``None`` means either
+    an untracked pantry staple (water, salt…) or, with ``missing`` true, something the
+    household does not have and would need to buy. Neither is ever deducted.
+    """
+
+    item_id: int | None = None
+    name: str = Field(min_length=1, max_length=100)
+    quantity: float | None = Field(default=None, ge=0)  # 0 becomes None ("to taste")
+    unit: IngredientUnit | None = None
+    missing: bool = False  # not in the household's storage (only when the user allowed it)
+
+    _quantity_zero_to_none = field_validator("quantity")(_zero_to_none)
 
 class StructuredRecipe(BaseModel):
     """Top-level structured output contract enforced on LLM recipe generation."""
@@ -157,4 +184,14 @@ class StructuredRecipe(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     total_prep_minutes: int = Field(ge=1)
     tags: list[RecipeTag] = Field(default_factory=list)
+    ingredients: list[RecipeIngredient] = Field(default_factory=list)
+    # Appliances from the household's list that this recipe needs (e.g. "Oven").
+    # Basic tools (hob, pot, pan, knife, cutting board) are assumed and not listed.
+    required_appliances: list[str] = Field(default_factory=list)
     blocks: list[RecipeBlock] = Field(min_length=1)
+
+class RecipeGenerationResult(BaseModel):
+    """What Gemini returns: up to 3 clearly different meals, or why none is possible (UC A1)."""
+
+    suggestions: list[StructuredRecipe] = Field(default_factory=list, max_length=3)
+    reason: str | None = None

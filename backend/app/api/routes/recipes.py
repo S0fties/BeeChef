@@ -10,9 +10,11 @@ from sqlalchemy.orm import Session
 from app.api.deps import bearer_scheme, get_current_user
 from app.core.security import decode_access_token
 from app.db.session import get_db
+from app.models.recipe import RecipeStatus
 from app.models.user import User
 from app.schemas.recipe import (
     FavoriteMealResponse,
+    RecipeDecisionResponse,
     RecipeGenerateRequest,
     RecipeRead,
     RecipeUpdate,
@@ -50,15 +52,17 @@ def get_optional_current_user(
     return user
 
 
-@router.post("/generate", response_model=RecipeRead, status_code=status.HTTP_201_CREATED)
-def generate_recipe(
+@router.post(
+    "/generate", response_model=list[RecipeRead], status_code=status.HTTP_201_CREATED
+)
+def generate_recipes(
     payload: RecipeGenerateRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
     generator: RecipeGenerator = Depends(get_recipe_generator),
 ):
-    """Generate a structured block-based recipe from a prompt and persist it."""
-    return recipe_service.generate_and_save_recipe(db, current_user, payload, generator)
+    """Suggest up to 3 different meals from the household's storage and save them."""
+    return recipe_service.generate_and_save_recipes(db, current_user, payload, generator)
 
 
 @router.get("", response_model=list[RecipeRead])
@@ -66,16 +70,18 @@ def list_recipes(
     tags: list[str] | None = Query(default=None),
     match_all: bool = Query(default=False),
     only_mine: bool = Query(default=False),
+    recipe_status: list[RecipeStatus] | None = Query(default=None, alias="status"),
     db: Session = Depends(get_db),
     current_user: User | None = Depends(get_optional_current_user),
 ):
-    """List recipes optionally filtered by tags using PostgreSQL && or @>."""
+    """List recipes optionally filtered by tags (PostgreSQL && or @>) and review status."""
     return recipe_service.list_recipes(
         db,
         current_user=current_user,
         tags=tags,
         match_all=match_all,
         only_mine=only_mine,
+        statuses=recipe_status,
     )
 
 
@@ -127,6 +133,26 @@ def fork_recipe(
 ):
     """Clone a public recipe's blocks and tags into a new editable recipe."""
     return recipe_service.fork_recipe(db, recipe_id, current_user)
+
+
+@router.post("/{recipe_id}/approve", response_model=RecipeDecisionResponse)
+def approve_recipe(
+    recipe_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Approve a suggested recipe and deduct its ingredients from inventory, once."""
+    return recipe_service.approve_recipe(db, recipe_id, current_user)
+
+
+@router.post("/{recipe_id}/reject", response_model=RecipeRead)
+def reject_recipe(
+    recipe_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Reject a suggested recipe; inventory stays unchanged."""
+    return recipe_service.reject_recipe(db, recipe_id, current_user)
 
 
 @router.post(
