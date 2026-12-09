@@ -45,5 +45,4 @@ __all__ = [
     "UserItemPreference",
     "ShoppingList",
     "ShoppingListEntry",
-
 ]
