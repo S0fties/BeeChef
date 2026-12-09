@@ -12,7 +12,9 @@ from sqlalchemy import text
 
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import auth, friends, households, inventory, invitations, items, media, preferences, receipts, recipes
+
+from app.api.routes import auth, friends, households, inventory, invitations, items, media, preferences, receipts, recipes, shopping
+
 from app.core.config import settings
 from app.db.seed import seed_items_catalog
 from app.db.session import SessionLocal, get_db
@@ -74,6 +76,8 @@ app.include_router(media.router)
 app.include_router(receipts.router)
 app.include_router(preferences.router)
 app.include_router(recipes.router)
+app.include_router(shopping.router)
+
 
 
 # FastAPI returns 422 by default; the acceptance criteria want 400 for invalid input.
