@@ -139,3 +139,43 @@ npm run test:watch
 backend/ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 frontend/ npm run dev -- --host
 ```
+
+## Production Deployment
+
+BeeChef runs in production using **Docker Compose** (`docker-compose.prod.yml`) with three containers:
+* `db` — PostgreSQL 16 with persistent volume (`postgres_prod_data`)
+* `backend` — FastAPI + Uvicorn (automatically runs `alembic upgrade head` and idempotent catalog seeding on startup)
+* `web` — React PWA static bundle served by **Caddy**, which automatically provisions HTTPS (Let's Encrypt) and reverse-proxies `/api/*`, `/uploads/*`, and `/health*` to the backend
+
+### 1. Configure Production Environment
+On the server (e.g., `/opt/beechef`), copy the production template and fill in strong secrets:
+```bash
+cp .env.prod.example .env.prod
+```
+Key variables to set in `.env.prod`:
+* `SITE_ADDRESS` — Your production domain (e.g., `beechef.app`) for automatic HTTPS, or `:80` for local HTTP testing.
+* `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` — Production PostgreSQL credentials.
+* `SECRET_KEY` — Generate with `python -c "import secrets; print(secrets.token_hex(32))"`.
+* `CORS_ORIGINS` — Comma-separated allowed origins (e.g., `https://beechef.app`).
+* `GEMINI_API_KEY` & `GROQ_API_KEY` — API keys for AI receipt scanning and recipe generation.
+
+### 2. Build & Start Production Stack
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+```
+Verify the deployment:
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod ps
+curl -s http://localhost/health/db
+```
+
+### 3. Automated CD (GitHub Actions)
+Pushes to `main` automatically deploy via `.github/workflows/deploy.yml` once the following GitHub Repository Secrets are configured:
+* `SERVER_HOST` — Server IP address or hostname
+* `SERVER_USER` — SSH user (e.g., `yasir`)
+* `SSH_PRIVATE_KEY` — Private SSH key authorized on the server
+* `SERVER_DEPLOY_PATH` *(optional, defaults to `/opt/beechef`)*
+* `SERVER_PORT` *(optional, defaults to `22`)*
+
+### Live URL
+* **Production URL:** https://beechef.app
