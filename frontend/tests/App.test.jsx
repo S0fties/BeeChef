@@ -58,6 +58,12 @@ function renderApp(initialPath = '/', { authenticated = true } = {}) {
 beforeEach(() => {
   localStorage.clear()
   vi.resetAllMocks()
+  // resetAllMocks makes every mock return undefined. Pages that load data as soon as
+  // they open (e.g. the Recipe Generator page loading households) call these right
+  // after a login, so they must always return a promise, even in tests that start
+  // logged out.
+  api.listHouseholds.mockResolvedValue([])
+  api.listFriendRequests.mockResolvedValue([])
 })
 
 describe('App navigation (logged in)', () => {

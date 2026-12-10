@@ -60,8 +60,9 @@ function pwaPrecachePlugin() {
   }
 }
 
+// '/api' (not '/api/v1') so the recipe routes under /api/recipes are proxied too.
 const apiProxy = {
-  '/api/v1': {
+  '/api': {
     target: 'http://localhost:8000',
     changeOrigin: true,
   },

@@ -11,12 +11,20 @@ from app.models.friend_request import FriendRequest, FriendRequestStatus
 from app.models.inventory_entry import InventoryEntry
 from app.models.invitation import Invitation, InvitationStatus
 from app.models.item import Item, ItemType
+from app.models.recipe import (
+    FavoriteMeal,
+    Recipe,
+    RecipeConsumption,
+    RecipeGeneration,
+    RecipeStatus,
+)
 from app.models.user import User
 from app.models.preferences import UserAllergyItem, UserAllergyLabel, UserItemPreference
 from app.models.shopping_list import ShoppingList, ShoppingListEntry
 
 
 __all__ = [
+    "FavoriteMeal",
     "Household",
     "HouseholdMember",
     "HouseholdRole",
@@ -27,6 +35,10 @@ __all__ = [
     "InvitationStatus",
     "Item",
     "ItemType",
+    "Recipe",
+    "RecipeConsumption",
+    "RecipeGeneration",
+    "RecipeStatus",
     "User",
     "UserAllergyItem",
     "UserAllergyLabel",

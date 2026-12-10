@@ -228,7 +228,7 @@ describe('InventoryPage UI and API integration', () => {
     expect(screen.getByText('Air Fryer')).toBeInTheDocument()
   })
 
-  it('shows a quiet out-of-stock note only when something has run out', async () => {
+  it('does not show an out-of-stock summary, even when something has run out', async () => {
     const user = userEvent.setup()
     const state = structuredClone(INITIAL_INVENTORY)
     vi.stubGlobal('fetch', mockFetchImplementation(state))
@@ -241,14 +241,15 @@ describe('InventoryPage UI and API integration', () => {
     expect(screen.queryByText('Total Items')).not.toBeInTheDocument()
     expect(screen.queryByTestId('out-of-stock-note')).not.toBeInTheDocument()
 
-    // Running out of an item makes the note appear
+    // Running out of an item still adds no summary line
     await user.click(screen.getByRole('button', { name: 'Toggle Air Fryer availability' }))
     await waitFor(() => {
-      const note = screen.getByTestId('out-of-stock-note')
-      expect(note).toHaveTextContent('Out of stock')
-      expect(note).toHaveTextContent('Air Fryer')
-      expect(note).toHaveTextContent('1 item')
+      expect(
+        screen.getByRole('button', { name: 'Toggle Air Fryer availability' }),
+      ).toHaveTextContent('Out of Stock')
     })
+    expect(screen.queryByTestId('out-of-stock-note')).not.toBeInTheDocument()
+    expect(screen.queryByText('1 item')).not.toBeInTheDocument()
   })
 
   it('adds a catalog item through the in-page edit mode with collapsed categories', async () => {
