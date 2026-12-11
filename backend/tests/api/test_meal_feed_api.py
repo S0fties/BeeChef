@@ -2,21 +2,21 @@
 
 import pytest
 
-from tests.helpers import add_household, add_meal_post, register_and_login
+from tests.helpers import add_meal_post, add_recipe, register_and_login
 
 POSTS_URL = "/api/v1/posts"
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
 
 
 @pytest.fixture
 def maya(client, db_session):
-    """A household member who publishes meals."""
+    """An author with a private recipe."""
     user_id, headers = register_and_login(
         client, email="maya@example.com", name="Maya", surname="Chen"
     )
-    household = add_household(db_session, user_id)
-    return user_id, headers, household.id
+    return user_id, headers, add_recipe(db_session, user_id)
 
 
 @pytest.fixture
@@ -36,63 +36,59 @@ def feed_ids(response):
 
 # ---------- browsing ----------
 
-def test_another_user_sees_a_published_meal(client, db_session, maya, omar_headers):
-    maya_id, _, household_id = maya
-    post = add_meal_post(db_session, maya_id, household_id, image=(PNG, "image/png"))
+def test_another_user_sees_a_published_meal_with_its_recipe(
+    client, db_session, maya, omar_headers
+):
+    maya_id, _, recipe = maya
+    post = add_meal_post(
+        db_session, maya_id, recipe.meal_id, description="Tonight's dinner"
+    )
 
     response = get_feed(client, omar_headers)
 
     assert response.status_code == 200
-    body = response.json()
-    assert body["next_before_id"] is None
-    assert len(body["items"]) == 1
-    item = body["items"][0]
-    assert item["created_at"]
-    assert {key: value for key, value in item.items() if key != "created_at"} == {
-        "id": post.id,
-        "title": "Tomato pasta",
-        "description": None,
-        "author": {
-            "id": maya_id,
-            "user_name": "maya",
-            "name": "Maya",
-            "surname": "Chen",
-        },
-        "image_url": f"{POSTS_URL}/{post.id}/image",
-    }
+    assert response.json()["next_before_id"] is None
+    [item] = response.json()["items"]
+    assert item["id"] == post.id
+    assert item["description"] == "Tonight's dinner"
+    assert item["author"]["user_name"] == "maya"
+    assert item["image_urls"] == []
+    # The recipe is private, but sharing it in a post lets feed readers open it.
+    assert item["recipe"]["meal_id"] == str(recipe.meal_id)
+    assert item["recipe"]["title"] == "Tomato pasta"
+    assert item["recipe"]["blocks"] == recipe.blocks
 
 
-def test_post_without_photo_has_no_image_url(client, db_session, maya, omar_headers):
-    maya_id, _, household_id = maya
-    add_meal_post(db_session, maya_id, household_id)
+def test_feed_lists_photo_urls_in_upload_order(client, db_session, maya, omar_headers):
+    maya_id, _, recipe = maya
+    post = add_meal_post(
+        db_session, maya_id, recipe.meal_id, images=[(PNG, "image/png"), (JPEG, "image/jpeg")]
+    )
 
-    response = get_feed(client, omar_headers)
+    [item] = get_feed(client, omar_headers).json()["items"]
 
-    assert response.json()["items"][0]["image_url"] is None
+    assert item["image_urls"] == [
+        f"{POSTS_URL}/{post.id}/images/{image.id}" for image in post.images
+    ]
 
 
 def test_feed_lists_newest_posts_first(client, db_session, maya, omar_headers):
-    maya_id, _, household_id = maya
-    first = add_meal_post(db_session, maya_id, household_id, title="Breakfast")
-    second = add_meal_post(db_session, maya_id, household_id, title="Lunch")
-    third = add_meal_post(db_session, maya_id, household_id, title="Dinner")
+    maya_id, _, recipe = maya
+    first = add_meal_post(db_session, maya_id, recipe.meal_id)
+    second = add_meal_post(db_session, maya_id, recipe.meal_id)
+    third = add_meal_post(db_session, maya_id, recipe.meal_id)
 
-    response = get_feed(client, omar_headers)
-
-    assert feed_ids(response) == [third.id, second.id, first.id]
+    assert feed_ids(get_feed(client, omar_headers)) == [third.id, second.id, first.id]
 
 
-def test_feed_includes_posts_from_every_user_and_household(
+def test_feed_includes_every_user_and_the_authors_own_posts(
     client, db_session, maya, omar_headers
 ):
-    maya_id, maya_headers, maya_household_id = maya
+    maya_id, maya_headers, maya_recipe = maya
     lina_id, _ = register_and_login(client, email="lina@example.com")
-    lina_household = add_household(db_session, lina_id, name="Lina's Flat")
-    maya_post = add_meal_post(db_session, maya_id, maya_household_id)
-    lina_post = add_meal_post(db_session, lina_id, lina_household.id)
+    maya_post = add_meal_post(db_session, maya_id, maya_recipe.meal_id)
+    lina_post = add_meal_post(db_session, lina_id, add_recipe(db_session, lina_id).meal_id)
 
-    # Neither friendship nor shared membership is needed to see a post,
-    # and authors also see their own posts in the Global Feed.
     for headers in (omar_headers, maya_headers):
         assert feed_ids(get_feed(client, headers)) == [lina_post.id, maya_post.id]
 
@@ -105,14 +101,18 @@ def test_empty_feed(client, omar_headers):
 
 
 def test_feed_does_not_expose_private_details(client, db_session, maya, omar_headers):
-    maya_id, _, household_id = maya
-    add_meal_post(db_session, maya_id, household_id)
+    maya_id, _, recipe = maya
+    add_meal_post(db_session, maya_id, recipe.meal_id)
 
-    post = get_feed(client, omar_headers).json()["items"][0]
+    [item] = get_feed(client, omar_headers).json()["items"]
 
-    assert "household_id" not in post
-    assert "email" not in post["author"]
-    assert "hashed_password" not in post["author"]
+    assert "email" not in item["author"]
+    assert "hashed_password" not in item["author"]
+    for private_field in ("household_id", "is_public", "status", "missing_appliances"):
+        assert private_field not in item["recipe"]
+    assert item["recipe"]["ingredients"] == [
+        {"name": "tomato", "quantity": 3.0, "unit": "piece"}
+    ]
 
 
 def test_feed_requires_authentication(client):
@@ -122,8 +122,8 @@ def test_feed_requires_authentication(client):
 # ---------- pagination ----------
 
 def test_feed_is_paginated_with_before_id(client, db_session, maya, omar_headers):
-    maya_id, _, household_id = maya
-    ids = [add_meal_post(db_session, maya_id, household_id).id for _ in range(5)]
+    maya_id, _, recipe = maya
+    ids = [add_meal_post(db_session, maya_id, recipe.meal_id).id for _ in range(5)]
     newest_first = ids[::-1]
 
     page1 = get_feed(client, omar_headers, limit=2)
@@ -142,9 +142,9 @@ def test_feed_is_paginated_with_before_id(client, db_session, maya, omar_headers
 def test_no_next_page_when_posts_exactly_fill_the_page(
     client, db_session, maya, omar_headers
 ):
-    maya_id, _, household_id = maya
-    add_meal_post(db_session, maya_id, household_id)
-    add_meal_post(db_session, maya_id, household_id)
+    maya_id, _, recipe = maya
+    add_meal_post(db_session, maya_id, recipe.meal_id)
+    add_meal_post(db_session, maya_id, recipe.meal_id)
 
     response = get_feed(client, omar_headers, limit=2)
 
@@ -153,9 +153,9 @@ def test_no_next_page_when_posts_exactly_fill_the_page(
 
 
 def test_default_page_size_is_twenty(client, db_session, maya, omar_headers):
-    maya_id, _, household_id = maya
+    maya_id, _, recipe = maya
     for _ in range(21):
-        add_meal_post(db_session, maya_id, household_id)
+        add_meal_post(db_session, maya_id, recipe.meal_id)
 
     response = get_feed(client, omar_headers)
 
@@ -175,36 +175,46 @@ def test_invalid_pagination_is_rejected(client, omar_headers, params):
 # ---------- photos ----------
 
 def test_another_user_can_load_a_post_photo(client, db_session, maya, omar_headers):
-    maya_id, _, household_id = maya
-    post = add_meal_post(db_session, maya_id, household_id, image=(PNG, "image/png"))
+    maya_id, _, recipe = maya
+    post = add_meal_post(
+        db_session, maya_id, recipe.meal_id, images=[(PNG, "image/png"), (JPEG, "image/jpeg")]
+    )
+    second = post.images[1]
 
-    response = client.get(f"{POSTS_URL}/{post.id}/image", headers=omar_headers)
+    response = client.get(f"{POSTS_URL}/{post.id}/images/{second.id}", headers=omar_headers)
 
     assert response.status_code == 200
-    assert response.content == PNG
-    assert response.headers["content-type"] == "image/png"
+    assert response.content == JPEG
+    assert response.headers["content-type"] == "image/jpeg"
     assert response.headers["x-content-type-options"] == "nosniff"
     # Posts cannot be edited, so the browser may keep the photo in its private cache.
     assert "private" in response.headers["cache-control"]
 
 
-def test_photo_of_a_post_without_one_is_not_found(client, db_session, maya, omar_headers):
-    maya_id, _, household_id = maya
-    post = add_meal_post(db_session, maya_id, household_id)
+def test_photo_must_belong_to_the_post_in_the_url(client, db_session, maya, omar_headers):
+    maya_id, _, recipe = maya
+    with_photo = add_meal_post(db_session, maya_id, recipe.meal_id, images=[(PNG, "image/png")])
+    other = add_meal_post(db_session, maya_id, recipe.meal_id)
+    image_id = with_photo.images[0].id
 
-    response = client.get(f"{POSTS_URL}/{post.id}/image", headers=omar_headers)
+    response = client.get(f"{POSTS_URL}/{other.id}/images/{image_id}", headers=omar_headers)
 
     assert response.status_code == 404
 
 
-def test_photo_of_an_unknown_post_is_not_found(client, omar_headers):
-    response = client.get(f"{POSTS_URL}/999999/image", headers=omar_headers)
+def test_unknown_photo_is_not_found(client, db_session, maya, omar_headers):
+    maya_id, _, recipe = maya
+    post = add_meal_post(db_session, maya_id, recipe.meal_id)
+
+    response = client.get(f"{POSTS_URL}/{post.id}/images/999999", headers=omar_headers)
 
     assert response.status_code == 404
 
 
 def test_photo_requires_authentication(client, db_session, maya):
-    maya_id, _, household_id = maya
-    post = add_meal_post(db_session, maya_id, household_id, image=(PNG, "image/png"))
+    maya_id, _, recipe = maya
+    post = add_meal_post(db_session, maya_id, recipe.meal_id, images=[(PNG, "image/png")])
 
-    assert client.get(f"{POSTS_URL}/{post.id}/image").status_code == 401
+    response = client.get(f"{POSTS_URL}/{post.id}/images/{post.images[0].id}")
+
+    assert response.status_code == 401

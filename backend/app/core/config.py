@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     UPLOAD_DIR: Path = Path(__file__).resolve().parent.parent.parent / "uploads"
     MAX_FILE_SIZE_MB: int = 10
     ALLOWED_IMAGE_TYPES: list[str] = ["image/jpeg", "image/png", "image/webp"]
+    # Photos per meal post. Each one is stored in the database and moderated,
+    # so the cap keeps request size, storage and moderation calls bounded.
+    MAX_POST_IMAGES: int = 4
 
     # --- RECEIPT SCANNING ---
     GEMINI_API_KEY: str | None = None

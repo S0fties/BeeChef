@@ -9,6 +9,7 @@ from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
 
 revision: str = "2547c7e85962"
@@ -22,8 +23,7 @@ def upgrade() -> None:
         "meal_posts",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("author_user_id", sa.Integer(), nullable=False),
-        sa.Column("household_id", sa.Integer(), nullable=False),
-        sa.Column("title", sa.String(length=100), nullable=False),
+        sa.Column("recipe_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("description", sa.String(length=500), nullable=True),
         sa.Column(
             "created_at",
@@ -31,14 +31,11 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.CheckConstraint(
-            "length(btrim(title)) > 0", name="ck_meal_posts_title_not_blank"
-        ),
         sa.ForeignKeyConstraint(
             ["author_user_id"], ["users.id"], ondelete="CASCADE"
         ),
         sa.ForeignKeyConstraint(
-            ["household_id"], ["households.id"], ondelete="CASCADE"
+            ["recipe_id"], ["recipes.meal_id"], ondelete="CASCADE"
         ),
         sa.PrimaryKeyConstraint("id"),
     )
@@ -49,15 +46,16 @@ def upgrade() -> None:
         unique=False,
     )
     op.create_index(
-        op.f("ix_meal_posts_household_id"),
+        op.f("ix_meal_posts_recipe_id"),
         "meal_posts",
-        ["household_id"],
+        ["recipe_id"],
         unique=False,
     )
     op.create_table(
         "meal_images",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("post_id", sa.Integer(), nullable=False),
+        sa.Column("position", sa.SmallInteger(), nullable=False),
         sa.Column("image_data", sa.LargeBinary(), nullable=False),
         sa.Column("mime_type", sa.String(length=20), nullable=False),
         sa.CheckConstraint(
@@ -68,12 +66,14 @@ def upgrade() -> None:
             ["post_id"], ["meal_posts.id"], ondelete="CASCADE"
         ),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("post_id"),
+        sa.UniqueConstraint(
+            "post_id", "position", name="uq_meal_images_post_position"
+        ),
     )
 
 
 def downgrade() -> None:
     op.drop_table("meal_images")
-    op.drop_index(op.f("ix_meal_posts_household_id"), table_name="meal_posts")
+    op.drop_index(op.f("ix_meal_posts_recipe_id"), table_name="meal_posts")
     op.drop_index(op.f("ix_meal_posts_author_user_id"), table_name="meal_posts")
     op.drop_table("meal_posts")
