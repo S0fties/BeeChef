@@ -23,6 +23,8 @@ from app.api.routes import (
     posts,
     preferences,
     receipts,
+    recipes,
+    shopping,
 )
 from app.core.config import settings
 from app.db.seed import seed_items_catalog
@@ -84,6 +86,8 @@ app.include_router(friends.router)
 app.include_router(media.router)
 app.include_router(receipts.router)
 app.include_router(preferences.router)
+app.include_router(recipes.router)
+app.include_router(shopping.router)
 app.include_router(posts.router)
 
 

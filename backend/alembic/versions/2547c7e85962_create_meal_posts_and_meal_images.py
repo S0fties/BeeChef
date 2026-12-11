@@ -1,7 +1,7 @@
 """create meal posts and meal images
 
 Revision ID: 2547c7e85962
-Revises: 13f7d1ced590
+Revises: 8d2183941656
 Create Date: 2026-12-06 23:11:07.549283
 
 """
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 revision: str = "2547c7e85962"
-down_revision: Union[str, Sequence[str], None] = "13f7d1ced590"
+down_revision: Union[str, Sequence[str], None] = "8d2183941656"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

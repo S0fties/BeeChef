@@ -55,6 +55,11 @@ beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
   vi.resetAllMocks()
+  // resetAllMocks makes every mock return undefined. The Recipe Generator page (the
+  // default route) loads the user's households as soon as it opens, so these must
+  // always return a promise.
+  api.listHouseholds.mockResolvedValue([])
+  api.listFriendRequests.mockResolvedValue([])
   setNavigatorOnLine(true)
 })
 

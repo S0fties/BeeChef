@@ -26,7 +26,8 @@ class InventoryEntryCreate(BaseModel):
 
 class InventoryEntryUpdate(BaseModel):
     is_available: bool | None = None
-    quantity: float | None = Field(default=None, ge=0)
+    # 0 or less removes the ingredient from the inventory (see update_inventory_entry).
+    quantity: float | None = None
     unit: str | None = Field(default=None, max_length=20)
     location: str | None = Field(default=None, max_length=50)
 
@@ -52,4 +53,6 @@ class InventoryEntryRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     item: ItemRead
+    # True when this update used the ingredient up and the entry was deleted.
+    removed: bool = False
 

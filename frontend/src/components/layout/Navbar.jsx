@@ -1,6 +1,10 @@
 import { NavLink } from 'react-router-dom'
+import { LoaderCircle } from 'lucide-react'
+import { useRecipeGeneration } from '../../context/recipeGeneration.js'
 
 function Navbar({ routes }) {
+  const { running, result } = useRecipeGeneration()
+  const resultWaiting = Boolean(result && !result.seen)
   const navigationRoutes = routes.filter((route) => route.navLabel)
   const recipeRoute = navigationRoutes.find((route) => route.path === '/recipes')
   const orderedRoutes = navigationRoutes.filter((route) => route !== recipeRoute)
@@ -17,6 +21,13 @@ function Navbar({ routes }) {
               key={route.path}
               to={route.path}
               end
+              aria-label={
+                route.path === '/recipes' && running
+                  ? `${route.navLabel} (generating recipes)`
+                  : route.path === '/recipes' && resultWaiting
+                    ? `${route.navLabel} (new result)`
+                    : undefined
+              }
               className={({ isActive }) =>
                 route.path === '/recipes'
                   ? `group flex min-h-[62px] min-w-0 flex-col items-center justify-center gap-1 rounded-[14px] px-0.5 py-1 text-center text-[9px] font-bold leading-tight transition-colors duration-150 sm:text-xs ${
@@ -39,6 +50,22 @@ function Navbar({ routes }) {
                       className="h-5 w-5"
                       strokeWidth={2}
                     />
+                    {running && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-[#e8b84a] text-[#253b2d]"
+                      >
+                        <LoaderCircle className="h-3 w-3 animate-spin" strokeWidth={2.5} />
+                      </span>
+                    )}
+                    {!running && resultWaiting && (
+                      <span
+                        aria-hidden="true"
+                        className={`absolute -right-0.5 -top-0.5 h-3.5 w-3.5 rounded-full border-2 border-white ${
+                          result.error ? 'bg-[#d92d20]' : 'bg-[#e8b84a]'
+                        }`}
+                      />
+                    )}
                   </span>
                   <span className="max-w-full">{route.navLabel}</span>
                 </>

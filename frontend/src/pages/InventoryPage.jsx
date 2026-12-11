@@ -3,7 +3,6 @@ import {
   CookingPot,
   Home,
   Package,
-  PackageX,
   Pencil,
   Plus,
   Receipt,
@@ -222,7 +221,9 @@ function InventoryPage() {
       activeHouseholdId !== null ? { household_id: activeHouseholdId } : {}
     const updated = await updateInventoryEntry(entryId, payload, householdParams)
     setEntries((prev) =>
-      prev.map((entry) => (entry.id === entryId ? updated : entry)),
+      updated?.removed
+        ? prev.filter((entry) => entry.id !== entryId) // used up (0): removed by the backend
+        : prev.map((entry) => (entry.id === entryId ? updated : entry)),
     )
   }
 
@@ -283,15 +284,6 @@ function InventoryPage() {
     [applianceEntries],
   )
 
-  const outOfStockNames = useMemo(
-    () =>
-      entries
-        .filter((e) => !e.is_available)
-        .map((e) => e.item?.name || 'Unknown item')
-        .sort((a, b) => a.localeCompare(b)),
-    [entries],
-  )
-
   const hasNoHousehold = !householdsLoading && households.length === 0
   const shownError = householdsError || error
 
@@ -315,9 +307,6 @@ function InventoryPage() {
           <h1 className="m-0 text-[clamp(32px,5vw,48px)] font-bold tracking-[-1.5px] text-[#253b2d]">
             Inventory
           </h1>
-          <p className="m-0 mt-1 text-sm text-[#636b5f]">
-            Manage your household pantry ingredients and kitchen appliances
-          </p>
         </div>
 
         {!isEditMode && (
@@ -358,25 +347,6 @@ function InventoryPage() {
           </span>
         )}
       </div>
-
-      {/* Compact one-line out-of-stock card: only rendered when something has run out */}
-      {outOfStockNames.length > 0 && (
-        <div
-          data-testid="out-of-stock-note"
-          className="flex items-center gap-3 rounded-xl border border-[#e6ebe1] bg-white px-4 py-2.5 shadow-2xs"
-        >
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#f6f1e7] text-[#9a7b4f]">
-            <PackageX className="h-4 w-4" aria-hidden="true" />
-          </div>
-          <span className="shrink-0 text-sm font-semibold text-[#3f4a40]">Out of stock</span>
-          <span className="min-w-0 flex-1 truncate text-sm text-[#7a8075]" title={outOfStockNames.join(', ')}>
-            {outOfStockNames.join(', ')}
-          </span>
-          <span className="shrink-0 rounded-full bg-[#f3f5ef] px-2 py-0.5 text-xs font-medium text-[#5d6659]">
-            {outOfStockNames.length} {outOfStockNames.length === 1 ? 'item' : 'items'}
-          </span>
-        </div>
-      )}
 
       {/* Error Alert */}
       {shownError && (

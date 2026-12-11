@@ -1,5 +1,6 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pathlib import Path
+from typing import Literal
 
 
 class Settings(BaseSettings):
@@ -16,7 +17,7 @@ class Settings(BaseSettings):
     MAX_FILE_SIZE_MB: int = 10
     ALLOWED_IMAGE_TYPES: list[str] = ["image/jpeg", "image/png", "image/webp"]
 
-    # --- RECEIPT SCANNING (UC-13) ---
+    # --- RECEIPT SCANNING ---
     GEMINI_API_KEY: str | None = None
     # Free-tier Gemini model. Use "gemini-3.8-flash" for better accuracy (lower daily quota).
     RECEIPT_MODEL: str = "gemini-3.5-flash-lite"
@@ -25,6 +26,21 @@ class Settings(BaseSettings):
     # they are deleted when the flow ends, or after RECEIPT_TTL_MINUTES if it is abandoned.
     RECEIPT_TTL_MINUTES: int = 60
 
+    # --- RECIPE GENERATION (UC: generate / review recipes) ---
+    # Which AI provider is tried first. The other one is the backup, if its key is set.
+    RECIPE_PROVIDER: Literal["groq", "gemini"] = "groq"
+    # Gemini (uses GEMINI_API_KEY)
+    RECIPE_MODEL: str = "gemini-3.8-flash"
+    RECIPE_FALLBACK_MODEL: str | None = "gemini-3.5-flash-lite"
+    # Groq free tier (https://console.groq.com/keys). Both models support strict JSON output
+    # and have separate rate limits, so the second one is used when the first is busy.
+    GROQ_API_KEY: str | None = None
+    GROQ_RECIPE_MODEL: str = "openai/gpt-oss-120b"
+    GROQ_RECIPE_FALLBACK_MODEL: str | None = "openai/gpt-oss-20b"
+    # Upper bound for one answer (3 recipes). The free tier allows ~8K tokens per minute
+    # per model, prompt included, so keep this modest.
+    GROQ_MAX_COMPLETION_TOKENS: int = 4500
+    
     @property
     def RECEIPT_DIR(self) -> Path:
         return self.UPLOAD_DIR / "receipts"
