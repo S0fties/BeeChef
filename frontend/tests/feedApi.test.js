@@ -78,53 +78,61 @@ describe('feed API', () => {
 })
 
 describe('publishing a meal', () => {
-  const created = { id: 9, title: 'Menemen' }
+  const created = { id: 9, description: null }
+  const recipeId = '6f1c1c1e-1111-4a4a-9b9b-000000000001'
 
-  it('sends the meal as multipart form data', async () => {
+  it('sends the recipe, caption and every photo as multipart form data', async () => {
     fetch.mockResolvedValue(jsonResponse(201, created))
-    const photo = new File(['png'], 'menemen.png', { type: 'image/png' })
+    const first = new File(['png'], 'first.png', { type: 'image/png' })
+    const second = new File(['jpg'], 'second.jpg', { type: 'image/jpeg' })
 
     await expect(
       api.publishMealPost({
-        householdId: 4,
-        title: 'Menemen',
+        recipeId,
         description: 'Eggs, peppers, tomatoes.',
-        image: photo,
+        images: [first, second],
       }),
     ).resolves.toEqual(created)
 
     const [url, options] = fetch.mock.calls.at(-1)
     expect(url).toBe('/api/v1/posts')
     expect(options.method).toBe('POST')
-    expect(options.headers).toEqual({ Authorization: 'Bearer test-token' })
     // The browser must set the multipart boundary itself, so no Content-Type here.
+    expect(options.headers).toEqual({ Authorization: 'Bearer test-token' })
     expect(options.body).toBeInstanceOf(FormData)
-    expect(options.body.get('household_id')).toBe('4')
-    expect(options.body.get('title')).toBe('Menemen')
+    expect(options.body.get('recipe_id')).toBe(recipeId)
     expect(options.body.get('description')).toBe('Eggs, peppers, tomatoes.')
-    expect(options.body.get('image')).toBeInstanceOf(File)
-    expect(options.body.get('image').name).toBe('menemen.png')
+    expect(options.body.getAll('images').map((file) => file.name)).toEqual([
+      'first.png',
+      'second.jpg',
+    ])
+    expect(options.body.has('household_id')).toBe(false)
   })
 
-  it('leaves out an empty description and a missing photo', async () => {
+  it('leaves out an empty caption and sends no photo field without photos', async () => {
     fetch.mockResolvedValue(jsonResponse(201, created))
 
-    await api.publishMealPost({ householdId: 4, title: 'Menemen', description: '' })
+    await api.publishMealPost({ recipeId, description: '', images: [] })
 
     const body = fetch.mock.calls.at(-1)[1].body
+    expect(body.get('recipe_id')).toBe(recipeId)
     expect(body.has('description')).toBe(false)
-    expect(body.has('image')).toBe(false)
+    expect(body.has('images')).toBe(false)
   })
 
   it('reports the server message when publishing fails', async () => {
-    fetch.mockResolvedValue(jsonResponse(404, { detail: 'Household not found' }))
+    fetch.mockResolvedValue(
+      jsonResponse(422, {
+        detail: "One of the photos isn't suitable for BeeChef. Please choose another one.",
+      }),
+    )
 
-    const error = await api
-      .publishMealPost({ householdId: 4, title: 'Menemen' })
-      .catch((caught) => caught)
+    const error = await api.publishMealPost({ recipeId }).catch((caught) => caught)
 
     expect(error).toBeInstanceOf(ApiError)
-    expect(error.status).toBe(404)
-    expect(error.message).toBe('Household not found')
+    expect(error.status).toBe(422)
+    expect(error.message).toBe(
+      "One of the photos isn't suitable for BeeChef. Please choose another one.",
+    )
   })
 })

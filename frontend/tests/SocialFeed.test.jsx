@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SocialPage from '../src/pages/SocialPage.jsx'
+import { fetchFavoriteRecipes, fetchRecipes } from '../src/api/recipes.js'
 import { api } from '../src/services/api'
 
 vi.mock('../src/services/api', () => ({
@@ -10,7 +11,6 @@ vi.mock('../src/services/api', () => ({
     listMealPosts: vi.fn(),
     fetchImage: vi.fn(),
     publishMealPost: vi.fn(),
-    listHouseholds: vi.fn(),
     listFriendRequests: vi.fn(),
     listSentFriendRequests: vi.fn(),
     listFriends: vi.fn(),
@@ -18,13 +18,30 @@ vi.mock('../src/services/api', () => ({
   },
 }))
 
+// Only the network calls are faked; helpers such as formatTagLabel stay real.
+vi.mock('../src/api/recipes.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  fetchRecipes: vi.fn(),
+  fetchFavoriteRecipes: vi.fn(),
+}))
+
+// Each post is labelled with the title of the recipe it shares.
 const makePost = (id, title) => ({
   id,
-  title,
   description: null,
   created_at: new Date().toISOString(),
   author: { id: 100 + id, user_name: `cook${id}`, name: 'Cook', surname: `${id}` },
-  image_url: null,
+  recipe: {
+    meal_id: `recipe-${id}`,
+    title,
+    total_prep_minutes: 20,
+    servings: 2,
+    tags: [],
+    ingredients: [],
+    required_appliances: [],
+    blocks: [],
+  },
+  image_urls: [],
 })
 
 const page = (items, nextBeforeId = null) => ({ items, next_before_id: nextBeforeId })
@@ -44,6 +61,8 @@ const postTitles = () =>
   within(globalPanel())
     .queryAllByRole('article')
     .map((article) => article.getAttribute('aria-label'))
+    // The recipe card inside a post is an unlabelled article of its own.
+    .filter(Boolean)
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -185,23 +204,23 @@ describe('SocialPage sharing a meal', () => {
     )
 
   beforeEach(() => {
-    api.listHouseholds.mockResolvedValue([{ id: 1, name: 'Maya House', role: 'owner' }])
+    fetchRecipes.mockResolvedValue([{ meal_id: 'r-1', title: 'Menemen', status: 'approved' }])
+    fetchFavoriteRecipes.mockResolvedValue([])
   })
 
-  const publishFromDialog = async (user, title) => {
+  const publishFromDialog = async (user) => {
     await user.click(screen.getByRole('button', { name: 'Share a meal' }))
     const dialog = screen.getByRole('dialog', { name: 'Share a meal' })
-    await within(dialog).findByText('Maya House')
-    await user.type(within(dialog).getByLabelText('Meal name'), title)
+    await user.click(await within(dialog).findByRole('radio', { name: 'Menemen' }))
     await user.click(within(dialog).getByRole('button', { name: 'Publish' }))
   }
 
-  it('does not load households until the user starts sharing', async () => {
+  it('does not load recipes until the user starts sharing', async () => {
     api.listMealPosts.mockResolvedValue(page([]))
     renderPage()
 
     await within(globalPanel()).findByText('No meals shared yet')
-    expect(api.listHouseholds).not.toHaveBeenCalled()
+    expect(fetchRecipes).not.toHaveBeenCalled()
   })
 
   it('puts the published meal at the top of the feed and confirms it', async () => {
@@ -211,7 +230,7 @@ describe('SocialPage sharing a meal', () => {
     renderPage()
     await within(globalPanel()).findByRole('article', { name: 'Older meal' })
 
-    await publishFromDialog(user, 'Menemen')
+    await publishFromDialog(user)
 
     expect(await screen.findByRole('status')).toHaveTextContent('Your meal was published.')
     expect(screen.queryByRole('dialog', { name: 'Share a meal' })).not.toBeInTheDocument()
@@ -222,13 +241,13 @@ describe('SocialPage sharing a meal', () => {
   it('replaces the empty state with the first published meal', async () => {
     const user = userEvent.setup()
     api.listMealPosts.mockResolvedValue(page([]))
-    api.publishMealPost.mockResolvedValue(makePost(1, 'First meal'))
+    api.publishMealPost.mockResolvedValue(makePost(1, 'Menemen'))
     renderPage()
     await within(globalPanel()).findByText('No meals shared yet')
 
-    await publishFromDialog(user, 'First meal')
+    await publishFromDialog(user)
 
-    expect(await within(globalPanel()).findByRole('article', { name: 'First meal' })).toBeInTheDocument()
+    expect(await within(globalPanel()).findByRole('article', { name: 'Menemen' })).toBeInTheDocument()
     expect(within(globalPanel()).queryByText('No meals shared yet')).not.toBeInTheDocument()
   })
 
@@ -241,7 +260,7 @@ describe('SocialPage sharing a meal', () => {
     renderPage()
     await within(globalPanel()).findByRole('alert')
 
-    await publishFromDialog(user, 'Menemen')
+    await publishFromDialog(user)
 
     expect(await within(globalPanel()).findByRole('article', { name: 'Older meal' })).toBeInTheDocument()
     expect(postTitles()).toEqual(['Menemen', 'Older meal'])

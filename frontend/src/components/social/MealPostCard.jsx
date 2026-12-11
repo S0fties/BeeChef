@@ -1,37 +1,17 @@
-import { ImageOff } from 'lucide-react'
-import { useAuthorizedImage } from '../../hooks/useAuthorizedImage'
+import { RecipeCard } from '../recipes'
+import PhotoCarousel from './PhotoCarousel.jsx'
+import { useAuthorizedImages } from '../../hooks/useAuthorizedImages'
+import { toSharedRecipeCardData } from '../../utils/sharedRecipeCard'
 import { formatTimeAgo } from '../../utils/timeAgo'
 
-function MealPhoto({ path, alt }) {
-  const { src, status } = useAuthorizedImage(path)
-
-  if (status === 'error') {
-    return (
-      <div className="mt-3 flex aspect-[4/3] w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-[#eef1ea] bg-[#f4f7ef] text-[#697065]">
-        <ImageOff aria-hidden="true" size={22} />
-        <span className="text-xs font-medium">Photo unavailable</span>
-      </div>
-    )
-  }
-
-  return (
-    <div className="mt-3 aspect-[4/3] w-full overflow-hidden rounded-xl border border-[#eef1ea] bg-[#f4f7ef]">
-      {src ? (
-        <img src={src} alt={alt} className="h-full w-full object-cover" />
-      ) : (
-        <div aria-hidden="true" className="h-full w-full animate-pulse bg-[#edf2e8]" />
-      )}
-    </div>
-  )
-}
-
 function MealPostCard({ post }) {
-  const { author } = post
+  const { author, recipe } = post
   const fullName = [author.name, author.surname].filter(Boolean).join(' ')
   const initial = (author.name || author.user_name).charAt(0).toUpperCase()
+  const photos = useAuthorizedImages(post.image_urls)
 
   return (
-    <article aria-label={post.title} className="border-b border-[#e9e9df] py-5">
+    <article aria-label={recipe.title} className="border-b border-[#e9e9df] py-5">
       <header className="flex items-center gap-3">
         <div
           aria-hidden="true"
@@ -54,16 +34,19 @@ function MealPostCard({ post }) {
         </time>
       </header>
 
-      {post.image_url && <MealPhoto path={post.image_url} alt={post.title} />}
+      {photos.length > 0 && <PhotoCarousel photos={photos} keys={post.image_urls} />}
 
-      <h3 className="m-0 mt-3 text-[15px] font-semibold leading-snug text-[#253b2d]">
-        {post.title}
-      </h3>
       {post.description && (
-        <p className="m-0 mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-[#4e5e4d]">
+        <p className="m-0 mt-3 whitespace-pre-line break-words text-sm leading-relaxed text-[#4e5e4d]">
           {post.description}
         </p>
       )}
+
+      {/* Read-only in the feed: no favorite, fork or edit actions here. */}
+      <RecipeCard
+        className="mt-3"
+        recipe={toSharedRecipeCardData(recipe, photos[0]?.src)}
+      />
     </article>
   )
 }

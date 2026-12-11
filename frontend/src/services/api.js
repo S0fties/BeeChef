@@ -52,12 +52,11 @@ async function requestBlob(path) {
   return res.blob();
 }
 
-function mealPostForm({ householdId, title, description, image }) {
+function mealPostForm({ recipeId, description, images = [] }) {
   const form = new FormData();
-  form.append("household_id", householdId);
-  form.append("title", title);
+  form.append("recipe_id", recipeId);
   if (description) form.append("description", description);
-  if (image) form.append("image", image);
+  images.forEach((image) => form.append("images", image));
   return form;
 }
 
@@ -154,7 +153,7 @@ export const api = {
   // Global Feed, newest first. Pass the previous page's next_before_id as beforeId.
   listMealPosts: (options) => request(`/api/v1/posts${feedQuery(options)}`),
   fetchImage: (path)       => requestBlob(path),
-  // Publishing requires membership in the household; the backend answers 404 otherwise.
+  // A post shares one recipe; photos are optional and moderated by the backend.
   publishMealPost: (meal)  => request("/api/v1/posts", {
     method: "POST",
     body: mealPostForm(meal),
