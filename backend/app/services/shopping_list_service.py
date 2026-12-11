@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.models.household import Household
 from app.models.inventory_entry import InventoryEntry
 from app.models.item import Item, ItemType
+from app.models.recipe import Recipe, RecipeStatus
 from app.models.shopping_list import ShoppingList, ShoppingListEntry
 from app.models.user import User
 from app.schemas.item import ItemRead
@@ -25,18 +26,6 @@ MILLILITER_LOW_STOCK_THRESHOLD = 500
 LITER_LOW_STOCK_THRESHOLD = 0.5
 PIECE_LOW_STOCK_THRESHOLD = 1
 PACK_LOW_STOCK_THRESHOLD = 1
-
-
-def get_essential_item_ids_from_cooking_history(
-    db: Session, user_id: int
-) -> set[int]:
-    """Return ingredients found in a user's cooking history.
-
-    Recipe and cooking-history persistence is not implemented yet; this is the
-    integration point for that data source.
-    """
-    del db, user_id
-    return set()
 
 
 def _get_list(db: Session, household_id: int) -> ShoppingList | None:
@@ -245,10 +234,22 @@ def clear_shopping_list(db: Session, household_id: int) -> None:
 
 
 def generate_shopping_list(
-    db: Session, household_id: int, user: User
+    db: Session, household_id: int
 ) -> ShoppingListRead | None:
     _lock_household(db, household_id)
-    history_item_ids = get_essential_item_ids_from_cooking_history(db, user.id)
+    history_recipes = db.scalars(
+        select(Recipe).where(
+            Recipe.household_id == household_id,
+            Recipe.status == RecipeStatus.APPROVED,
+        )
+    ).all()
+    history_item_ids = {
+        ingredient["item_id"]
+        for recipe in history_recipes
+        for ingredient in recipe.ingredients
+        if isinstance(ingredient, dict)
+        and isinstance(ingredient.get("item_id"), int)
+    }
     inventory_rows = db.execute(
         select(InventoryEntry, Item)
         .join(Item, InventoryEntry.item_id == Item.id)
