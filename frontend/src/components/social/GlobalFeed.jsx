@@ -1,0 +1,91 @@
+import { LoaderCircle, Soup } from 'lucide-react'
+import MealPostCard from './MealPostCard.jsx'
+
+function GlobalFeed({
+  posts,
+  loading,
+  error,
+  hasMore,
+  loadingMore,
+  loadMoreError,
+  onRetry,
+  onLoadMore,
+}) {
+  if (loading) {
+    return (
+      <div className="flex justify-center py-12 text-[#52704d]">
+        <LoaderCircle aria-label="Loading feed" size={22} className="animate-spin" />
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="py-10 text-center">
+        <p
+          role="alert"
+          className="m-0 rounded-xl bg-[#fff1ed] px-4 py-3 text-sm text-[#a33d2c]"
+        >
+          {error}
+        </p>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mt-4 rounded-xl border border-[#d8dfd2] bg-white px-4 py-2 text-sm font-semibold text-[#36583b] transition-colors hover:bg-[#edf2e8]"
+        >
+          Try again
+        </button>
+      </div>
+    )
+  }
+
+  if (posts.length === 0) {
+    return (
+      <div className="flex flex-col items-center px-6 py-16 text-center">
+        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#edf2e8] text-[#456346]">
+          <Soup aria-hidden="true" size={26} />
+        </div>
+        <p className="m-0 mt-4 text-sm font-semibold text-[#2e4433]">No meals shared yet</p>
+        <p className="m-0 mt-1 text-sm text-[#777a72]">
+          Meals published by BeeChef cooks will show up here.
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="pb-6">
+      <p className="m-0 pt-4 text-xs font-medium text-[#81867c]">Latest posts</p>
+      {posts.map((post) => (
+        <MealPostCard key={post.id} post={post} />
+      ))}
+
+      {loadMoreError && (
+        <p
+          role="alert"
+          className="mb-0 mt-4 rounded-xl bg-[#fff1ed] px-4 py-3 text-sm text-[#a33d2c]"
+        >
+          {loadMoreError}
+        </p>
+      )}
+
+      {hasMore && (
+        <div className="mt-5 flex justify-center">
+          <button
+            type="button"
+            onClick={onLoadMore}
+            disabled={loadingMore}
+            className="flex items-center gap-2 rounded-xl border border-[#d8dfd2] bg-white px-4 py-2 text-sm font-semibold text-[#36583b] transition-colors hover:bg-[#edf2e8] disabled:cursor-wait disabled:opacity-60"
+          >
+            {loadingMore && (
+              <LoaderCircle aria-hidden="true" size={15} className="animate-spin" />
+            )}
+            {loadingMore ? 'Loading...' : 'Load more'}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default GlobalFeed
