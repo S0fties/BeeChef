@@ -46,6 +46,22 @@ export async function generateRecipe(payload) {
   })
 }
 
+export async function fetchPersonalRecipes(householdId) {
+  const params = new URLSearchParams()
+  if (householdId != null) params.set('household_id', String(householdId))
+  const query = params.toString()
+  return fetchWithAuth(`${RECIPES_BASE}/personal${query ? `?${query}` : ''}`, {
+    method: 'GET',
+  })
+}
+
+export async function createPersonalRecipe(payload) {
+  return fetchWithAuth(`${RECIPES_BASE}/personal`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
 // Quick filters of the generation form (UI-05); values match the backend's
 // RecipeGenerateRequest.diets / meal_types.
 export const DIET_FILTER_OPTIONS = [
@@ -78,6 +94,7 @@ export async function fetchRecipes({
   tags = [],
   matchAll = false,
   onlyMine = false,
+  excludePersonal = false,
   statuses = [],
 } = {}) {
   const params = new URLSearchParams()
@@ -90,6 +107,9 @@ export async function fetchRecipes({
   }
   if (onlyMine) {
     params.set('only_mine', 'true')
+  }
+  if (excludePersonal) {
+    params.set('exclude_personal', 'true')
   }
   const qs = params.toString()
   return fetchWithAuth(`${RECIPES_BASE}${qs ? `?${qs}` : ''}`, {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
+  BookOpen,
   Check,
   Clock,
   GitFork,
@@ -9,6 +10,7 @@ import {
   LoaderCircle,
   Minus,
   Plus,
+  PlusCircle,
   RefreshCw,
   Sparkles,
   X,
@@ -20,15 +22,22 @@ import {
   RECIPE_TAG_OPTIONS,
   addFavoriteMeal,
   approveRecipe,
+  createPersonalRecipe,
   deleteRecipe,
   fetchFavoriteRecipes,
+  fetchPersonalRecipes,
   fetchRecipes,
   forkRecipe,
   rejectRecipe,
   removeFavoriteMeal,
   updateRecipe,
 } from '../api/recipes.js'
-import { DeductionSummary, RecipeCard, RecipeEditor } from '../components/recipes'
+import {
+  DeductionSummary,
+  PersonalRecipeForm,
+  RecipeCard,
+  RecipeEditor,
+} from '../components/recipes'
 import { approvalStatusOf, toRecipeCardData } from '../utils/recipeAdapter.js'
 import HouseholdBar from '../components/house/HouseholdBar.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
@@ -39,18 +48,20 @@ import { api } from '../services/api'
 const MIN_SERVINGS = 1
 const MAX_SERVINGS = 12
 
-// The three collections under the form. "In progress" holds the suggestions waiting for
-// approve / reject; approving moves a recipe to "Recipe history".
+// "In progress" holds suggestions waiting for approve / reject; personal recipes stay
+// separate so creating one never implies that it has been cooked.
 const TABS = [
   { id: 'progress', label: 'In progress', icon: Clock },
   { id: 'history', label: 'Recipe history', icon: History },
   { id: 'favorites', label: 'Favorites', icon: Heart },
+  { id: 'personal', label: 'My recipes', icon: BookOpen },
 ]
 
 const EMPTY_TEXT = {
   progress: 'No suggestions waiting. Generate recipes above to get new meal ideas.',
   history: 'No cooked meals yet. Recipes you approve appear here.',
   favorites: 'No favorites yet. Tap the heart on a recipe to save it.',
+  personal: 'No personal recipes yet. Add one to keep it on your profile or share it with your household.',
 }
 
 const initialsOf = (person) =>
@@ -112,7 +123,7 @@ function RecipeGeneratorPage() {
   const [isPublic, setIsPublic] = useState(() => lastRequest?.is_public ?? false)
 
   // Collections
-  const [viewMode, setViewMode] = useState('progress') // 'progress' | 'history' | 'favorites'
+  const [viewMode, setViewMode] = useState('progress') // 'progress' | 'history' | 'favorites' | 'personal'
   const [filterTags, setFilterTags] = useState([])
   const [matchAll, setMatchAll] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
@@ -123,6 +134,8 @@ function RecipeGeneratorPage() {
   const [notice, setNotice] = useState(null) // { text, result? } after approve / reject / fork
   const [pendingIds, setPendingIds] = useState(() => new Set())
   const [editingId, setEditingId] = useState(null) // recipe being edited before cooking
+  const [personalFormOpen, setPersonalFormOpen] = useState(false)
+  const [personalEditingId, setPersonalEditingId] = useState(null)
 
   const {
     households,
@@ -176,10 +189,16 @@ function RecipeGeneratorPage() {
     let request
     if (viewMode === 'favorites') {
       request = fetchFavoriteRecipes()
+    } else if (viewMode === 'personal') {
+      request = fetchPersonalRecipes(householdId)
     } else if (viewMode === 'history') {
       request = fetchRecipes({ tags: filterTags, matchAll, onlyMine: true, statuses: ['approved'] })
     } else {
-      request = fetchRecipes({ onlyMine: true, statuses: ['suggested'] })
+      request = fetchRecipes({
+        onlyMine: true,
+        excludePersonal: true,
+        statuses: ['suggested'],
+      })
     }
 
     request
@@ -199,13 +218,21 @@ function RecipeGeneratorPage() {
     return () => {
       active = false
     }
-  }, [viewMode, filterTags, matchAll, reloadKey])
+  }, [viewMode, filterTags, matchAll, reloadKey, householdId])
 
   const showTab = (tab) => {
     if (tab === viewMode) return
     setLoading(true)
     setEditingId(null)
+    setPersonalFormOpen(false)
+    setPersonalEditingId(null)
     setViewMode(tab)
+  }
+
+  const openPersonalForm = () => {
+    if (viewMode !== 'personal') showTab('personal')
+    setPersonalEditingId(null)
+    setPersonalFormOpen(true)
   }
 
   // The user's own suggestions in this house that nobody approved or rejected yet.
@@ -291,6 +318,10 @@ function RecipeGeneratorPage() {
     const gone = new Set(ids)
     setRecipes((prev) => prev.filter((item) => !gone.has(item.meal_id)))
     if (editingId !== null && gone.has(editingId)) setEditingId(null)
+    if (personalEditingId !== null && gone.has(personalEditingId)) {
+      setPersonalEditingId(null)
+      setPersonalFormOpen(false)
+    }
   }
 
   // Swap in a recipe returned by approve / reject / publish / edit.
@@ -391,10 +422,6 @@ function RecipeGeneratorPage() {
         <h1 className="m-0 text-[clamp(32px,5vw,48px)] font-bold tracking-[-1.5px] text-[#253b2d]">
           Recipe Generator
         </h1>
-        <p className="m-0 mt-1 text-sm text-[#636b5f]">
-          Get different meal ideas made from what is in your storage, pick one to cook, and your
-          inventory updates itself.
-        </p>
       </header>
 
       <form
@@ -423,9 +450,19 @@ function RecipeGeneratorPage() {
             <HouseholdBar
               households={households}
               activeHousehold={activeHousehold}
-              onSelect={selectHousehold}
+              onSelect={(id) => {
+                setLoading(true)
+                setPersonalFormOpen(false)
+                setPersonalEditingId(null)
+                selectHousehold(id)
+              }}
               onUpdated={updateHousehold}
-              onDeleted={removeHousehold}
+              onDeleted={(id) => {
+                setLoading(true)
+                setPersonalFormOpen(false)
+                setPersonalEditingId(null)
+                removeHousehold(id)
+              }}
               onMembersChanged={() => setMembersRefresh((current) => current + 1)}
               disabled={generating}
             />
@@ -658,6 +695,17 @@ function RecipeGeneratorPage() {
             })}
           </div>
 
+          {viewMode === 'personal' && (
+            <button
+              type="button"
+              onClick={openPersonalForm}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#e8b84a] px-3.5 py-1.5 text-xs font-semibold text-[#253b2d] transition-colors hover:bg-[#dcaa38]"
+            >
+              <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              Add recipe
+            </button>
+          )}
+
           {viewMode === 'history' && (
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#4f5d50]">
               <input
@@ -730,6 +778,33 @@ function RecipeGeneratorPage() {
           </div>
         )}
 
+        {viewMode === 'personal' && personalFormOpen && (
+          <PersonalRecipeForm
+            key={personalEditingId ?? 'new'}
+            recipe={recipes.find((recipe) => recipe.meal_id === personalEditingId) ?? null}
+            householdId={householdId}
+            householdName={activeHousehold?.name ?? ''}
+            onCancel={() => {
+              setPersonalFormOpen(false)
+              setPersonalEditingId(null)
+            }}
+            onSave={async (payload) => {
+              if (personalEditingId) {
+                replaceInList(await updateRecipe(personalEditingId, payload))
+                setNotice({ text: 'Your personal recipe was updated.' })
+              } else {
+                const created = await createPersonalRecipe(payload)
+                setRecipes((current) => [created, ...current])
+                setLoading(true)
+                setReloadKey((current) => current + 1)
+                setNotice({ text: 'Your recipe was saved to My recipes.' })
+              }
+              setPersonalFormOpen(false)
+              setPersonalEditingId(null)
+            }}
+          />
+        )}
+
         {loading ? (
           <div
             role="status"
@@ -749,7 +824,8 @@ function RecipeGeneratorPage() {
               const id = recipe.meal_id
               const isOwner = user?.id != null && recipe.user_id === user.id
               const pending = (recipe.status ?? 'suggested') === 'suggested'
-              const canDecide = pending && recipe.household_id != null
+              const canDecide =
+                pending && recipe.household_id != null && !recipe.is_personal
               const cooked = recipe.status === 'approved'
               const forking = pendingIds.has(`fork:${id}`)
               return (
@@ -766,8 +842,21 @@ function RecipeGeneratorPage() {
                     onReject={canDecide ? () => handleReject(recipe) : undefined}
                     isPublished={Boolean(recipe.is_public)}
                     publishing={pendingIds.has(`publish:${id}`)}
-                    onPublish={isOwner ? () => handlePublish(recipe) : undefined}
-                    onEdit={isOwner && pending ? () => setEditingId(id) : undefined}
+                    onPublish={
+                      isOwner && !recipe.is_personal
+                        ? () => handlePublish(recipe)
+                        : undefined
+                    }
+                    onEdit={
+                      isOwner && recipe.is_personal && viewMode === 'personal'
+                        ? () => {
+                            setPersonalEditingId(id)
+                            setPersonalFormOpen(true)
+                          }
+                        : isOwner && pending
+                          ? () => setEditingId(id)
+                          : undefined
+                    }
                     onDelete={isOwner ? () => handleDelete(recipe) : undefined}
                     actions={
                       cooked && (recipe.is_public || isOwner)
@@ -784,7 +873,7 @@ function RecipeGeneratorPage() {
                         : []
                     }
                   />
-                  {editingId === id && (
+                  {editingId === id && !recipe.is_personal && (
                     <RecipeEditor
                       recipe={recipe}
                       onCancel={() => setEditingId(null)}

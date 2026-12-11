@@ -68,11 +68,53 @@ class RecipeUpdate(BaseModel):
 
     title: str | None = Field(default=None, min_length=1, max_length=200)
     total_prep_minutes: int | None = Field(default=None, ge=1)
+    servings: int | None = Field(default=None, ge=1, le=12)
     tags: list[RecipeTag] | None = None
+    required_appliances: list[str] | None = None
+    household_id: int | None = None
+    is_household_shared: bool | None = None
     # Ingredient amounts can be edited before the recipe is approved (UC review A1).
     ingredients: list[RecipeIngredient] | None = Field(default=None, max_length=60)
     blocks: list[RecipeBlock] | None = Field(default=None, min_length=1)
     is_public: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_household_sharing(self) -> "RecipeUpdate":
+        if self.is_household_shared is True and self.household_id is None:
+            raise ValueError("household_id is required when sharing a recipe")
+        if self.household_id is not None and self.is_household_shared is not True:
+            raise ValueError("is_household_shared must be true when household_id is provided")
+        return self
+
+
+class RecipeCreate(BaseModel):
+    """Payload for a manually authored profile-only or household-shared recipe."""
+
+    household_id: int | None = None
+    is_household_shared: bool = False
+    title: str = Field(min_length=1, max_length=200)
+    total_prep_minutes: int = Field(ge=1)
+    servings: int = Field(ge=1, le=12)
+    tags: list[RecipeTag] = Field(default_factory=list)
+    ingredients: list[RecipeIngredient] = Field(default_factory=list, max_length=60)
+    required_appliances: list[str] = Field(default_factory=list, max_length=20)
+    blocks: list[RecipeBlock] = Field(min_length=1)
+
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, value: str) -> str:
+        title = value.strip()
+        if not title:
+            raise ValueError("title must not be blank")
+        return title
+
+    @model_validator(mode="after")
+    def validate_household_sharing(self) -> "RecipeCreate":
+        if self.is_household_shared and self.household_id is None:
+            raise ValueError("household_id is required when sharing a recipe")
+        if not self.is_household_shared and self.household_id is not None:
+            raise ValueError("household_id must be empty for a profile-only recipe")
+        return self
 
 
 class RecipeRead(BaseModel):
@@ -84,6 +126,8 @@ class RecipeRead(BaseModel):
     user_id: int
     household_id: int | None = None
     suggestion_group_id: UUID | None = None  # the 3 meals suggested together share it
+    is_personal: bool = False
+    is_household_shared: bool = False
     title: str
     total_prep_minutes: int | None
     servings: int | None = None

@@ -63,6 +63,26 @@ describe('toRecipeCardData', () => {
     expect(pepper).toMatchObject({ is_available: false, notes: 'Not in your storage: buy it first' })
   })
 
+  it('does not infer stock availability for personal recipes', () => {
+    const [tracked, untracked] = toRecipeCardData({
+      ...base,
+      is_personal: true,
+    }).ingredients
+
+    expect(tracked).not.toHaveProperty('is_available')
+    expect(tracked).not.toHaveProperty('notes', 'Pantry staple')
+    expect(untracked).not.toHaveProperty('is_available')
+    expect(untracked).not.toHaveProperty('notes', 'Pantry staple')
+  })
+
+  it('labels personal recipes as personal instead of AI suggestions', () => {
+    const card = toRecipeCardData({ ...base, is_personal: true })
+
+    expect(card.is_ai_generated).toBe(false)
+    expect(card.source_type).toBe('personal')
+    expect(card.source_label).toBe('Personal Recipe')
+  })
+
   it('shows appliances the household lacks as missing', () => {
     const appliances = toRecipeCardData(base).appliances
 

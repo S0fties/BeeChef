@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,6 +7,7 @@ import RecipeGenerationToast from '../src/components/layout/RecipeGenerationToas
 import { RecipeGenerationProvider } from '../src/context/RecipeGenerationContext.jsx'
 import * as recipesApi from '../src/api/recipes.js'
 import { useHouseholds } from '../src/hooks/useHouseholds.js'
+import { useCatalogItems } from '../src/hooks/useCatalogItems.js'
 import { api } from '../src/services/api'
 
 vi.mock('../src/context/AuthContext.jsx', () => ({
@@ -17,6 +18,10 @@ vi.mock('../src/context/AuthContext.jsx', () => ({
 
 vi.mock('../src/hooks/useHouseholds.js', () => ({
   useHouseholds: vi.fn(),
+}))
+
+vi.mock('../src/hooks/useCatalogItems.js', () => ({
+  useCatalogItems: vi.fn(),
 }))
 
 vi.mock('../src/services/api', () => ({
@@ -32,6 +37,8 @@ vi.mock('../src/api/recipes.js', async (importOriginal) => {
     rejectRecipe: vi.fn(),
     fetchRecipes: vi.fn(),
     fetchFavoriteRecipes: vi.fn(),
+    fetchPersonalRecipes: vi.fn(),
+    createPersonalRecipe: vi.fn(),
     forkRecipe: vi.fn(),
     updateRecipe: vi.fn(),
     deleteRecipe: vi.fn(),
@@ -42,6 +49,10 @@ vi.mock('../src/api/recipes.js', async (importOriginal) => {
 
 const HOUSE = { id: 10, name: 'Home', role: 'member' }
 const OTHER_HOUSE = { id: 20, name: 'Cabin', role: 'member' }
+const CATALOG_ITEMS = [
+  { id: 501, name: 'Red lentils', item_type: 'ingredient', default_unit: 'cup' },
+  { id: 601, name: 'Blender', item_type: 'appliance', default_unit: null },
+]
 
 const HOUSE_MEMBERS = [
   { user_id: 1, name: 'Bee', surname: 'Chef', user_name: 'beechef', role: 'admin' },
@@ -129,7 +140,11 @@ const COOKED = suggestion('44444444-4444-4444-4444-444444444444', 'Menemen', {
   decided_at: '2026-12-03T12:00:00Z',
 })
 
-const IN_PROGRESS_QUERY = { onlyMine: true, statuses: ['suggested'] }
+const IN_PROGRESS_QUERY = {
+  onlyMine: true,
+  excludePersonal: true,
+  statuses: ['suggested'],
+}
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -137,6 +152,8 @@ beforeEach(() => {
     statuses?.includes('approved') ? [COOKED] : [BOWL, PASTA, SOUP],
   )
   recipesApi.fetchFavoriteRecipes.mockResolvedValue([])
+  recipesApi.fetchPersonalRecipes.mockResolvedValue([])
+  useCatalogItems.mockReturnValue({ items: CATALOG_ITEMS, loading: false, error: '' })
   mockHouseholds()
   api.listHouseholdMembers.mockImplementation(async (householdId) =>
     householdId === OTHER_HOUSE.id ? OTHER_HOUSE_MEMBERS : HOUSE_MEMBERS,
@@ -167,6 +184,7 @@ describe('RecipeGeneratorPage', () => {
     // The tag filter belongs to the history only, and there is no free-text prompt.
     expect(screen.queryByText('Filter tags:')).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add recipe' })).not.toBeInTheDocument()
   })
 
   it('lists household members as unselected toggle buttons', async () => {
@@ -357,6 +375,92 @@ describe('RecipeGeneratorPage', () => {
     await user.click(screen.getByRole('tab', { name: 'Favorites' }))
     await waitFor(() => expect(recipesApi.fetchFavoriteRecipes).toHaveBeenCalled())
     expect(await screen.findByText('Menemen')).toBeInTheDocument()
+  })
+
+  it('creates a personal recipe without putting it in cooking history', async () => {
+    const user = userEvent.setup()
+    const personalRecipe = suggestion(
+      '55555555-5555-5555-5555-555555555555',
+      'Homemade Lentil Soup',
+      {
+        suggestion_group_id: null,
+        is_personal: true,
+        is_household_shared: true,
+        ingredients: [{ item_id: null, name: 'Red lentils', quantity: 1, unit: 'cup' }],
+        blocks: [
+          {
+            block_id: 'personal_instructions',
+            title: 'Instructions',
+            is_assembly: false,
+            steps: [
+              {
+                step_order: 1,
+                action: 'boil',
+                target_ingredients: ['Red lentils'],
+                parameters: {},
+                instruction_text: 'Simmer until tender.',
+              },
+            ],
+          },
+        ],
+      },
+    )
+    recipesApi.createPersonalRecipe.mockResolvedValue(personalRecipe)
+    recipesApi.fetchPersonalRecipes
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([personalRecipe])
+
+    renderPage()
+    await screen.findByText('Chickpea Bowl')
+    await user.click(screen.getByRole('tab', { name: 'My recipes' }))
+    await user.click(screen.getByRole('button', { name: 'Add recipe' }))
+
+    const form = await screen.findByRole('form', { name: 'Create personal recipe' })
+    await user.type(screen.getByLabelText('Recipe title'), 'Homemade Lentil Soup')
+    await user.clear(screen.getByLabelText('Prep time (minutes)'))
+    await user.type(screen.getByLabelText('Prep time (minutes)'), '35')
+    await user.selectOptions(screen.getByLabelText('Ingredient 1'), '501')
+    await user.type(screen.getByLabelText('Instruction for step 1'), 'Simmer until tender.')
+    await user.selectOptions(screen.getByLabelText('Action for step 1'), 'boil')
+    await user.selectOptions(screen.getByLabelText('Add appliance'), '601')
+    await user.selectOptions(screen.getByLabelText('Add ingredient to step 1'), 'Red lentils')
+    await user.click(screen.getByRole('radio', { name: /Share with Home/ }))
+    await user.click(within(form).getByRole('button', { name: 'Save recipe' }))
+
+    await waitFor(() => {
+      expect(recipesApi.createPersonalRecipe).toHaveBeenCalledWith(
+        expect.objectContaining({
+          household_id: HOUSE.id,
+          is_household_shared: true,
+          title: 'Homemade Lentil Soup',
+          total_prep_minutes: 35,
+          ingredients: [
+            {
+              item_id: 501,
+              name: 'Red lentils',
+              quantity: null,
+              unit: 'cup',
+              missing: false,
+            },
+          ],
+          required_appliances: ['Blender'],
+          blocks: [
+            expect.objectContaining({
+              steps: [
+                expect.objectContaining({
+                  target_ingredients: ['Red lentils'],
+                }),
+              ],
+            }),
+          ],
+        }),
+      )
+    })
+    expect(await screen.findByText('Homemade Lentil Soup')).toBeInTheDocument()
+    expect(recipesApi.fetchRecipes).not.toHaveBeenCalledWith(
+      expect.objectContaining({ statuses: ['approved'] }),
+    )
+    expect(screen.getByText('Your recipe was saved to My recipes.')).toBeInTheDocument()
   })
 
   it('"Cook again" copies a cooked recipe into "In progress"', async () => {

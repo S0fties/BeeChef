@@ -73,6 +73,19 @@ class Recipe(Base):
         default=False,
         server_default=text("false"),
     )
+    # Distinguish user-authored recipes from AI-generated suggestions.
+    is_personal: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+    is_household_shared: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -80,7 +93,7 @@ class Recipe(Base):
         nullable=False,
     )
 
-    # The household whose inventory the recipe was generated from and is cooked from.
+    # The generation household, or the household a personal recipe is shared with.
     household_id: Mapped[int | None] = mapped_column(
         ForeignKey("households.id", ondelete="SET NULL"),
         nullable=True,

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { fetchCatalogItems } from '../api/inventory.js'
 
-/** Loads the shared item catalog once. Returns { items, setItems, loading, error }. */
+/** Loads every page of the shared item catalog. Returns { items, setItems, loading, error }. */
 export function useCatalogItems(limit = 1000) {
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
@@ -9,7 +9,19 @@ export function useCatalogItems(limit = 1000) {
 
   useEffect(() => {
     let cancelled = false
-    fetchCatalogItems({ limit })
+    const loadCatalog = async () => {
+      const allItems = []
+      let skip = 0
+      let page = []
+      do {
+        page = await fetchCatalogItems({ limit, skip })
+        allItems.push(...page)
+        skip += page.length
+      } while (page.length === limit)
+      return allItems
+    }
+
+    loadCatalog()
       .then((data) => {
         if (!cancelled) setItems(Array.isArray(data) ? data : [])
       })
