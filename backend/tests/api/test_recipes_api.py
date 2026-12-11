@@ -653,6 +653,277 @@ def test_list_recipes_filters_by_review_status(client, db_session):
     assert [r["title"] for r in history.json()] == [cooked.title]
 
 
+def test_personal_recipe_create_list_edit_and_delete(client, db_session):
+    user_id, headers = register_and_login(client, email="personal@example.com")
+    household_id = _make_household(db_session, user_id)
+    payload = {
+        "household_id": household_id,
+        "is_household_shared": True,
+        "title": "Homemade Lentil Soup",
+        "total_prep_minutes": 35,
+        "servings": 4,
+        "tags": ["vegan", "soup"],
+        "ingredients": [
+            {"name": "Red lentils", "quantity": 1, "unit": "cup"},
+        ],
+        "required_appliances": ["Pot"],
+        "blocks": [
+            {
+                "block_id": "instructions",
+                "title": "Instructions",
+                "is_assembly": False,
+                "steps": [
+                    {
+                        "step_order": 1,
+                        "action": "boil",
+                        "target_ingredients": ["Red lentils"],
+                        "parameters": {},
+                        "instruction_text": "Simmer until tender.",
+                    }
+                ],
+            }
+        ],
+    }
+
+    created = client.post("/api/recipes/personal", headers=headers, json=payload)
+
+    assert created.status_code == 201, created.text
+    recipe = created.json()
+    assert recipe["is_personal"] is True
+    assert recipe["is_household_shared"] is True
+    assert recipe["household_id"] == household_id
+    assert recipe["status"] == "suggested"
+    assert recipe["is_favorite"] is False
+
+    listed = client.get(
+        "/api/recipes/personal",
+        headers=headers,
+        params={"household_id": household_id},
+    )
+    assert listed.status_code == 200
+    assert [item["meal_id"] for item in listed.json()] == [recipe["meal_id"]]
+
+    in_progress = client.get(
+        "/api/recipes",
+        headers=headers,
+        params=[
+            ("only_mine", "true"),
+            ("status", "suggested"),
+            ("exclude_personal", "true"),
+        ],
+    )
+    history = client.get(
+        "/api/recipes",
+        headers=headers,
+        params=[("only_mine", "true"), ("status", "approved")],
+    )
+    assert in_progress.json() == []
+    assert history.json() == []
+
+    updated = client.patch(
+        f"/api/recipes/{recipe['meal_id']}",
+        headers=headers,
+        json={
+            "title": "Updated Lentil Soup",
+            "servings": 6,
+            "required_appliances": ["Dutch oven"],
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["title"] == "Updated Lentil Soup"
+    assert updated.json()["servings"] == 6
+    assert updated.json()["required_appliances"] == ["Dutch oven"]
+
+    made_private = client.patch(
+        f"/api/recipes/{recipe['meal_id']}",
+        headers=headers,
+        json={"is_household_shared": False, "household_id": None},
+    )
+    assert made_private.status_code == 200, made_private.text
+    assert made_private.json()["household_id"] is None
+    assert made_private.json()["is_household_shared"] is False
+
+    deleted = client.delete(f"/api/recipes/{recipe['meal_id']}", headers=headers)
+    assert deleted.status_code == 204
+    assert client.get(
+        "/api/recipes/personal",
+        headers=headers,
+        params={"household_id": household_id},
+    ).json() == []
+
+
+def test_personal_recipe_rejects_appliances_as_ingredients(client, db_session):
+    _, headers = register_and_login(client, email="personal-catalog-type@example.com")
+    appliance = Item(
+        name="Recipe Test Appliance",
+        item_type=ItemType.APPLIANCE,
+        category="COOKING_APPLIANCE",
+        subcategory="TEST",
+    )
+    db_session.add(appliance)
+    db_session.flush()
+
+    response = client.post(
+        "/api/recipes/personal",
+        headers=headers,
+        json={
+            "title": "Invalid catalog ingredient",
+            "total_prep_minutes": 10,
+            "servings": 2,
+            "ingredients": [
+                {
+                    "item_id": appliance.id,
+                    "name": appliance.name,
+                    "quantity": None,
+                    "unit": None,
+                }
+            ],
+            "blocks": [
+                {
+                    "block_id": "instructions",
+                    "title": "Instructions",
+                    "steps": [
+                        {
+                            "step_order": 1,
+                            "action": "serve",
+                            "instruction_text": "Serve.",
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 400
+    assert "are not ingredients" in response.json()["detail"]
+
+
+def test_personal_recipes_require_household_membership(client, db_session):
+    owner_id, owner_headers = register_and_login(client, email="personal-owner@example.com")
+    _, outsider_headers = register_and_login(client, email="personal-outsider@example.com")
+    household_id = _make_household(db_session, owner_id)
+
+    listed = client.get(
+        "/api/recipes/personal",
+        headers=outsider_headers,
+        params={"household_id": household_id},
+    )
+    created = client.post(
+        "/api/recipes/personal",
+        headers=outsider_headers,
+        json={
+            "household_id": household_id,
+            "is_household_shared": True,
+            "title": "Not allowed",
+            "total_prep_minutes": 10,
+            "servings": 2,
+            "blocks": [
+                {
+                    "block_id": "instructions",
+                    "title": "Instructions",
+                    "steps": [
+                        {
+                            "step_order": 1,
+                            "action": "serve",
+                            "instruction_text": "Serve.",
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert listed.status_code == 404
+    assert created.status_code == 404
+    assert client.get(
+        "/api/recipes/personal",
+        headers=owner_headers,
+        params={"household_id": household_id},
+    ).json() == []
+
+
+def test_personal_recipe_visibility_and_publisher_only_delete(client, db_session):
+    publisher_id, publisher_headers = register_and_login(
+        client, email="recipe-publisher@example.com"
+    )
+    member_id, member_headers = register_and_login(client, email="recipe-member@example.com")
+    household_id = _make_household(db_session, publisher_id, member_id)
+    blocks = [
+        {
+            "block_id": "instructions",
+            "title": "Instructions",
+            "steps": [
+                {
+                    "step_order": 1,
+                    "action": "serve",
+                    "instruction_text": "Serve.",
+                }
+            ],
+        }
+    ]
+
+    profile_recipe = client.post(
+        "/api/recipes/personal",
+        headers=publisher_headers,
+        json={
+            "title": "Private profile recipe",
+            "total_prep_minutes": 10,
+            "servings": 2,
+            "blocks": blocks,
+        },
+    )
+    shared_recipe = client.post(
+        "/api/recipes/personal",
+        headers=publisher_headers,
+        json={
+            "household_id": household_id,
+            "is_household_shared": True,
+            "title": "Shared household recipe",
+            "total_prep_minutes": 15,
+            "servings": 3,
+            "blocks": blocks,
+        },
+    )
+
+    assert profile_recipe.status_code == 201, profile_recipe.text
+    assert profile_recipe.json()["household_id"] is None
+    assert profile_recipe.json()["is_household_shared"] is False
+    assert shared_recipe.status_code == 201, shared_recipe.text
+
+    member_recipes = client.get(
+        "/api/recipes/personal",
+        headers=member_headers,
+        params={"household_id": household_id},
+    )
+    assert [recipe["title"] for recipe in member_recipes.json()] == [
+        "Shared household recipe"
+    ]
+
+    favorited = client.post(
+        f"/api/recipes/{shared_recipe.json()['meal_id']}/favorite",
+        headers=member_headers,
+    )
+    assert favorited.status_code == 201
+    favorites = client.get("/api/recipes/favorites", headers=member_headers)
+    assert [recipe["title"] for recipe in favorites.json()] == ["Shared household recipe"]
+
+    denied = client.delete(
+        f"/api/recipes/{shared_recipe.json()['meal_id']}",
+        headers=member_headers,
+    )
+    assert denied.status_code == 403
+    removed = client.delete(
+        f"/api/recipes/{shared_recipe.json()['meal_id']}",
+        headers=publisher_headers,
+    )
+    assert removed.status_code == 204
+
+    profile_recipes = client.get("/api/recipes/personal", headers=publisher_headers)
+    assert [recipe["title"] for recipe in profile_recipes.json()] == [
+        "Private profile recipe"
+    ]
+
+
 # ---------- Approval: used-up ingredients leave the inventory ----------
 
 def test_approve_removes_inventory_entries_that_reach_zero(client, db_session):

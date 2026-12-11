@@ -19,13 +19,13 @@ function flattenBlocks(blocks) {
   return steps
 }
 
-function toCardIngredient(ingredient, pending) {
+function toCardIngredient(ingredient, pending, isPersonal) {
   const fromStock = ingredient.item_id != null
   const missing = Boolean(ingredient.missing)
   let availability = {}
   if (missing) {
     availability = { is_available: false } // shown as "Missing": needs to be bought
-  } else if (pending && fromStock) {
+  } else if (pending && fromStock && !isPersonal) {
     availability = { is_available: true } // shown as "In stock" before the meal is cooked
   }
   return {
@@ -33,7 +33,11 @@ function toCardIngredient(ingredient, pending) {
     name: ingredient.name,
     quantity: ingredient.quantity ?? '',
     unit: ingredient.quantity == null ? 'to taste' : ingredient.unit ?? '',
-    notes: missing ? 'Not in your storage: buy it first' : fromStock ? null : 'Pantry staple',
+    notes: missing
+      ? 'Not in your storage: buy it first'
+      : isPersonal || fromStock
+        ? null
+        : 'Pantry staple',
     ...availability,
   }
 }
@@ -55,15 +59,17 @@ function toCardAppliances(recipe, pending) {
 
 export function toRecipeCardData(recipe) {
   const pending = (recipe.status ?? 'suggested') === 'suggested'
+  const isPersonal = Boolean(recipe.is_personal)
   return {
     id: recipe.meal_id,
     title: recipe.title,
-    is_ai_generated: true,
+    is_ai_generated: !isPersonal,
+    ...(isPersonal ? { source_type: 'personal', source_label: 'Personal Recipe' } : {}),
     total_time_minutes: recipe.total_prep_minutes,
     ...(recipe.servings ? { servings: recipe.servings } : {}),
     tags: (recipe.tags ?? []).map(formatTagLabel),
     ingredients: (recipe.ingredients ?? []).map((ingredient) =>
-      toCardIngredient(ingredient, pending),
+      toCardIngredient(ingredient, pending, isPersonal),
     ),
     appliances: toCardAppliances(recipe, pending),
     steps: flattenBlocks(recipe.blocks),
