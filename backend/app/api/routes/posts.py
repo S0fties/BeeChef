@@ -11,6 +11,7 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.meal_post import MealFeedPage, MealPostDescription, MealPostRead
 from app.services import meal_post_service
+from app.services.image_moderator import ImageModerator, get_image_moderator
 
 router = APIRouter(prefix="/api/v1/posts", tags=["posts"])
 
@@ -35,9 +36,15 @@ def publish_meal(
     description: Annotated[MealPostDescription | None, Form()] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    moderator: ImageModerator | None = Depends(get_image_moderator),
 ):
-    """Share a recipe card to the Global Feed, with an optional caption and photos."""
-    return meal_post_service.publish_meal(db, current_user, recipe_id, description, images)
+    """Share a recipe card to the Global Feed, with an optional caption and photos.
+
+    Photos are checked for family-safe content before anything is saved.
+    """
+    return meal_post_service.publish_meal(
+        db, current_user, recipe_id, description, images, moderator
+    )
 
 
 @router.get("", response_model=MealFeedPage)

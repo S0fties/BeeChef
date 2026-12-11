@@ -2,6 +2,7 @@
 
 import logging
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 from fastapi import HTTPException, UploadFile, status
@@ -14,12 +15,17 @@ from app.models.meal_post import MealImage, MealPost
 from app.models.recipe import Recipe
 from app.models.user import User
 from app.schemas.meal_post import MealFeedPage, MealPostAuthor, MealPostRead, PostRecipe
+from app.services.image_moderator import ImageModerationError, ImageModerator
 from app.services.image_validation import sniff_image_type
 
 logger = logging.getLogger(__name__)
 
 _UNSUPPORTED_PHOTO = "Unsupported file type. Upload a JPEG, PNG or WebP photo."
 _PUBLISH_FAILED = "Could not publish the meal. Please try again."
+_UNSUITABLE_PHOTO = "One of the photos isn't suitable for BeeChef. Please choose another one."
+_MODERATION_UNAVAILABLE = (
+    "Photos can't be checked right now. Try again later or share without photos."
+)
 
 
 def image_url(post_id: int, image_id: int) -> str:
@@ -82,18 +88,40 @@ def _read_photo(file: UploadFile, position: int) -> MealImage:
     return MealImage(position=position, image_data=data, mime_type=mime_type)
 
 
+def _moderate(images: list[MealImage], moderator: ImageModerator | None) -> None:
+    """Refuse the post unless every photo is confirmed safe (fail closed).
+
+    Photos are checked in parallel, so a post with four photos waits for
+    roughly one Gemini call instead of four in a row.
+    """
+    if not images:
+        return
+    if moderator is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _MODERATION_UNAVAILABLE)
+    try:
+        with ThreadPoolExecutor(max_workers=len(images)) as pool:
+            verdicts = list(
+                pool.map(lambda image: moderator.is_safe(image.image_data, image.mime_type), images)
+            )
+    except ImageModerationError:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _MODERATION_UNAVAILABLE)
+    if not all(verdicts):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _UNSUITABLE_PHOTO)
+
+
 def publish_meal(
     db: Session,
     author: User,
     recipe_id: UUID,
     description: str | None,
     photos: list[UploadFile],
+    moderator: ImageModerator | None,
 ) -> MealPostRead:
     """Publish a recipe to the Global Feed with an optional caption and photos.
 
-    Every photo is checked before anything is written, and the post is saved
-    with its photos in one transaction, so a failure leaves nothing behind
-    (UC-11 E1).
+    Cheap checks (count, recipe access, file type and size) run first, then
+    moderation, and only then is anything written. The post is saved with its
+    photos in one transaction, so a failure leaves nothing behind (UC-11 E1).
     """
     if len(photos) > settings.MAX_POST_IMAGES:
         raise HTTPException(
@@ -102,6 +130,7 @@ def publish_meal(
         )
     recipe = _get_shareable_recipe(db, author, recipe_id)
     images = [_read_photo(photo, position) for position, photo in enumerate(photos)]
+    _moderate(images, moderator)
 
     post = MealPost(
         author_user_id=author.id,

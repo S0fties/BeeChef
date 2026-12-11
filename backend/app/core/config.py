@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     # Photos per meal post. Each one is stored in the database and moderated,
     # so the cap keeps request size, storage and moderation calls bounded.
     MAX_POST_IMAGES: int = 4
+    # Gemini model that checks post photos before they are published (uses GEMINI_API_KEY).
+    MODERATION_MODEL: str = "gemini-3.5-flash-lite"
 
     # --- RECEIPT SCANNING ---
     GEMINI_API_KEY: str | None = None

@@ -6,7 +6,9 @@ import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import settings
+from app.main import app
 from app.models.meal_post import MealImage, MealPost
+from app.services.image_moderator import ImageModerationError, get_image_moderator
 from tests.helpers import add_recipe, count_rows, register_and_login
 
 POSTS_URL = "/api/v1/posts"
@@ -25,6 +27,32 @@ def publish(client, headers, recipe_id, images=(), **fields):
 def assert_nothing_published(db_session):
     assert count_rows(db_session, MealPost) == 0
     assert count_rows(db_session, MealImage) == 0
+
+
+class FakeModerator:
+    """Stands in for Gemini; records every photo it was asked about."""
+
+    def __init__(self, unsafe=(), error=None):
+        self.unsafe = set(unsafe)
+        self.error = error
+        self.checked = []
+
+    def is_safe(self, image_bytes, mime_type):
+        self.checked.append((image_bytes, mime_type))
+        if self.error:
+            raise self.error
+        return image_bytes not in self.unsafe
+
+
+def use_moderator(moderator):
+    app.dependency_overrides[get_image_moderator] = lambda: moderator
+    return moderator
+
+
+@pytest.fixture(autouse=True)
+def moderator(client):
+    """Every test gets a moderator that approves all photos unless it says otherwise."""
+    return use_moderator(FakeModerator())
 
 
 @pytest.fixture
@@ -262,3 +290,78 @@ def test_photos_are_documented_as_a_plain_file_list(client):
     assert images["items"] == {"type": "string", "format": "binary"}
     assert "anyOf" not in images
     assert body["required"] == ["recipe_id"]
+
+
+# ---------- photo moderation ----------
+
+# A valid PNG with different bytes, which the fake moderator treats as unsafe.
+UNSAFE = PNG + b"unsafe"
+
+
+def test_every_photo_is_checked_before_publishing(client, maya, recipe, moderator):
+    response = publish(
+        client,
+        maya[1],
+        recipe.meal_id,
+        images=[("one.png", PNG, "image/png"), ("two.jpg", JPEG, "image/png")],
+    )
+
+    assert response.status_code == 201
+    # The moderator sees the real type sniffed from the bytes, not the header.
+    assert sorted(moderator.checked) == sorted([(PNG, "image/png"), (JPEG, "image/jpeg")])
+
+
+def test_unsuitable_photo_blocks_the_whole_post(client, db_session, maya, recipe):
+    use_moderator(FakeModerator(unsafe={UNSAFE}))
+
+    response = publish(
+        client,
+        maya[1],
+        recipe.meal_id,
+        images=[("good.png", PNG, "image/png"), ("bad.png", UNSAFE, "image/png")],
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "One of the photos isn't suitable for BeeChef. Please choose another one."
+    )
+    assert_nothing_published(db_session)
+
+
+def test_photos_are_not_published_when_they_cannot_be_checked(client, db_session, maya, recipe):
+    use_moderator(FakeModerator(error=ImageModerationError("service down")))
+
+    response = publish(client, maya[1], recipe.meal_id, images=[("one.png", PNG, "image/png")])
+
+    # Fail closed: an unchecked photo is never published.
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        "Photos can't be checked right now. Try again later or share without photos."
+    )
+    assert_nothing_published(db_session)
+
+
+def test_photos_need_a_configured_moderator(client, db_session, maya, recipe):
+    use_moderator(None)
+
+    with_photo = publish(client, maya[1], recipe.meal_id, images=[("one.png", PNG, "image/png")])
+    without_photo = publish(client, maya[1], recipe.meal_id)
+
+    assert with_photo.status_code == 503
+    assert without_photo.status_code == 201
+    assert count_rows(db_session, MealImage) == 0
+
+
+def test_moderator_is_not_called_without_photos(client, maya, recipe, moderator):
+    publish(client, maya[1], recipe.meal_id)
+
+    assert moderator.checked == []
+
+
+def test_invalid_files_are_rejected_before_moderation(client, maya, recipe, moderator):
+    response = publish(
+        client, maya[1], recipe.meal_id, images=[("fake.png", b"not an image", "image/png")]
+    )
+
+    assert response.status_code == 400
+    assert moderator.checked == []
