@@ -47,7 +47,15 @@ async def lifespan(app: FastAPI):
     purge_task.cancel()
 
 
-app = FastAPI(title="BeeChef API", lifespan=lifespan)
+_is_production = settings.ENVIRONMENT.lower() == "production"
+
+app = FastAPI(
+    title="BeeChef API",
+    lifespan=lifespan,
+    docs_url=None if _is_production else "/docs",
+    redoc_url=None if _is_production else "/redoc",
+    openapi_url=None if _is_production else "/openapi.json",
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -57,8 +65,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mount static uploads directory
+# Mount static uploads directory (receipts live outside this directory in RECEIPT_DIR)
 settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+settings.RECEIPT_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=settings.UPLOAD_DIR), name="uploads")
 
 app.include_router(auth.router)
@@ -95,7 +104,8 @@ def health_check_db(db: Session = Depends(get_db)):
         db.execute(text("SELECT 1"))
         return {"status": "ok", "database": "connected"}
     except Exception as e:
+        logger.error("Database health check failed: %s", e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Database connection error: {str(e)}"
+            detail="Database connection error",
         )

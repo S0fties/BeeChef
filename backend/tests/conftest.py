@@ -13,7 +13,16 @@ from sqlalchemy.orm import Session
 
 from app import models  # noqa: F401  (importing registers every model on Base.metadata)
 from app.core.config import settings
+from app.core.rate_limit import reset_rate_limiter
 from app.db.session import Base
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    """Keep per-IP rate limit buckets isolated between tests."""
+    reset_rate_limiter()
+    yield
+    reset_rate_limiter()
 
 
 @pytest.fixture(scope="session")
