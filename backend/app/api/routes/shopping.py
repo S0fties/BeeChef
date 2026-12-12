@@ -40,7 +40,7 @@ def generate_shopping_list(
         db, current_user, household_id
     )
     return shopping_list_service.generate_shopping_list(
-        db, resolved_household_id, current_user
+        db, resolved_household_id
     )
 
 

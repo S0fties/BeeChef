@@ -2,8 +2,9 @@
 
 from app.models.inventory_entry import InventoryEntry
 from app.models.item import Item, ItemType
+from app.models.household_member import HouseholdMember, HouseholdRole
+from app.models.recipe import Recipe, RecipeStatus
 from app.models.shopping_list import ShoppingList, ShoppingListEntry
-from app.services import shopping_list_service
 from tests.helpers import add_household, register_and_login
 
 SHOPPING_URL = "/api/v1/shopping-list"
@@ -172,7 +173,7 @@ def test_shopping_list_crud_and_last_entry_deletes_list(client, db_session):
 
 
 def test_generation_replaces_list_with_depleted_stock_and_history_essentials(
-    client, db_session, monkeypatch
+    client, db_session
 ):
     seed_catalog_items(db_session)
     user_id, headers = register_and_login(client, email="generator@example.com")
@@ -261,19 +262,53 @@ def test_generation_replaces_list_with_depleted_stock_and_history_essentials(
         ]
     )
     db_session.commit()
-    monkeypatch.setattr(
-        shopping_list_service,
-        "get_essential_item_ids_from_cooking_history",
-        lambda db, owner_id: {
-            23001,
-            23002,
-            11001,
-            11002,
-            11003,
-            11006,
-            11007,
-        },
+    history_item_ids = (23001, 23002, 11001, 11002, 11006, 11007)
+    db_session.add(
+        Recipe(
+            user_id=user_id,
+            household_id=household.id,
+            title="Household history recipe",
+            status=RecipeStatus.APPROVED,
+            ingredients=[
+                {
+                    "item_id": item_id,
+                    "name": f"Ingredient {item_id}",
+                    "quantity": 1,
+                    "unit": "g",
+                }
+                for item_id in history_item_ids
+            ],
+            blocks=[],
+        )
     )
+    other_member_id, _ = register_and_login(
+        client, email="another-household-member@example.com"
+    )
+    db_session.add(
+        HouseholdMember(
+            user_id=other_member_id,
+            household_id=household.id,
+            role=HouseholdRole.MEMBER,
+        )
+    )
+    db_session.add(
+        Recipe(
+            user_id=other_member_id,
+            household_id=household.id,
+            title="Another member's cooked recipe",
+            status=RecipeStatus.APPROVED,
+            ingredients=[
+                {
+                    "item_id": 11003,
+                    "name": "Peach",
+                    "quantity": 1,
+                    "unit": "piece",
+                }
+            ],
+            blocks=[],
+        )
+    )
+    db_session.commit()
 
     generated = client.post(
         f"{SHOPPING_URL}/generate", params=params, headers=headers
