@@ -26,6 +26,7 @@ function motionElement(tag) {
   })
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const motion = new Proxy(
   {},
   {

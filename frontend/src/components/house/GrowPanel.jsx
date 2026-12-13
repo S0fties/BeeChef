@@ -43,10 +43,9 @@ function GrowPanel({
   const anchorRef = useRef(null)
   const triggerRef = useRef(null)
   const panelRef = useRef(null)
-
+  const wasOpenRef = useRef(false)
   const close = useCallback(() => {
     setOpen(false)
-    triggerRef.current?.focus({ preventScroll: true })
   }, [])
 
   const openPanel = () => {
@@ -72,12 +71,16 @@ function GrowPanel({
     }
   }, [open, close])
 
-  // Focus the marked item (data-autofocus) or the first input when the panel opens.
+// Focus the marked item when opening, and restore focus to the trigger when closing.
   useEffect(() => {
     if (open) {
+      wasOpenRef.current = true
       const panel = panelRef.current
       const target = panel?.querySelector('[data-autofocus]') ?? panel?.querySelector('input')
       target?.focus({ preventScroll: true })
+    } else if (wasOpenRef.current) {
+      wasOpenRef.current = false
+      triggerRef.current?.focus({ preventScroll: true })
     }
   }, [open])
 

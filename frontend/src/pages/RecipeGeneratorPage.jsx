@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { useActiveHousehold } from '../context/HouseHoldContext.js'
-import { Link } from 'react-router-dom'
 import {
   Check,
   Clock,
@@ -127,6 +126,7 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
 
   // Members of the active house. The result remembers which request it answers,
   // so a stale list is never shown for another house while the new one loads.
+  // eslint-disable-next-line
   const [membersRefresh, setMembersRefresh] = useState(0)
   const [membersResult, setMembersResult] = useState({ key: null, members: [], error: '' })
   // The selection is tied to the house it was made in, so switching house clears it.

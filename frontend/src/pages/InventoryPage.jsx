@@ -280,7 +280,7 @@ function InventoryPage() {
     [applianceEntries],
   )
 
-  const hasNoHousehold = !householdsLoading && households.length === 0
+  const hasNoHousehold = !householdsLoading && !activeHousehold
   const shownError = householdsError || error
 
   return (
