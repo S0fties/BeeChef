@@ -1,32 +1,38 @@
 import { useEffect, useState } from 'react'
-import { LoaderCircle, Users } from 'lucide-react'
+import { LoaderCircle, UserMinus, UserPlus, Users } from 'lucide-react'
 import { api } from '../../services/api'
+import AddMemberView from './AddMemberView.jsx'
+import GrowPanel from './GrowPanel.jsx'
 import MemberRow from './MemberRow.jsx'
 import { isAdmin, roleLabel } from './householdRoles.js'
 
-const memberCount = (count) => `${count} ${count === 1 ? 'member' : 'members'}`
-
 /**
- * Read-only member list of the active house. Changes happen in the edit
- * dialog; bumping refreshKey makes this card fetch the list again.
+ * Member list of the active house. Admins get an "Invite" button (opens a
+ * panel with their friends) and a "Remove" toggle that shows a remove button
+ * on every member except the admin.
+ *
+ * Render it with key={household.id} so its state resets when the house changes.
  */
-function HouseholdMembersCard({ household, refreshKey = 0 }) {
-  const requestKey = `${household.id}:${refreshKey}`
-  // The loaded result remembers which request it answers, so a stale list is
+function HouseholdMembersCard({ household }) {
+  const admin = isAdmin(household)
+  // The loaded result remembers which house it answers, so a stale list is
   // never shown for another house while the new one is loading.
   const [result, setResult] = useState({ key: null, members: [], error: '' })
+  const [removeMode, setRemoveMode] = useState(false)
+  const [removingId, setRemovingId] = useState(null)
+  const [removeError, setRemoveError] = useState('')
 
   useEffect(() => {
     let ignore = false
     api
       .listHouseholdMembers(household.id)
       .then((members) => {
-        if (!ignore) setResult({ key: requestKey, members, error: '' })
+        if (!ignore) setResult({ key: household.id, members, error: '' })
       })
       .catch((err) => {
         if (ignore) return
         setResult({
-          key: requestKey,
+          key: household.id,
           members: [],
           error: err?.message || 'Could not load the members.',
         })
@@ -34,31 +40,93 @@ function HouseholdMembersCard({ household, refreshKey = 0 }) {
     return () => {
       ignore = true
     }
-  }, [household.id, requestKey])
+  }, [household.id])
 
-  const loading = result.key !== requestKey
+  const loading = result.key !== household.id
+  const hasRemovable = result.members.some((member) => member.role !== 'owner')
+  const memberIds = new Set(result.members.map((member) => member.user_id))
+
+  const handleRemove = async (member) => {
+    setRemovingId(member.user_id)
+    setRemoveError('')
+    try {
+      await api.removeHouseholdMember(household.id, member.user_id)
+      setResult((current) => ({
+        ...current,
+        members: current.members.filter((item) => item.user_id !== member.user_id),
+      }))
+    } catch (err) {
+      setRemoveError(err?.message || 'Could not remove the member. Please try again.')
+    } finally {
+      setRemovingId(null)
+    }
+  }
 
   return (
     <section
       aria-labelledby="household-members-title"
       className="rounded-[22px] border border-[#eeefe8] bg-white p-5 shadow-sm"
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Users aria-hidden="true" size={18} className="text-[#36583b]" />
           <h2 id="household-members-title" className="m-0 text-base font-bold text-[#253b2d]">
             Members
           </h2>
         </div>
-        {!loading && !result.error && (
-          <span className="text-xs text-[#81867c]">{memberCount(result.members.length)}</span>
+
+        {admin && (
+          <div className="flex items-center gap-2">
+            <GrowPanel
+              label="Invite a friend"
+              title="Invite a friend"
+              disabled={loading || Boolean(result.error)}
+              triggerClassName="h-9 px-3 text-xs font-semibold text-[#36583b]"
+              trigger={
+                <>
+                  <UserPlus aria-hidden="true" size={15} />
+                  <span>Invite</span>
+                </>
+              }
+            >
+              <div className="p-4">
+                <AddMemberView household={household} memberIds={memberIds} />
+              </div>
+            </GrowPanel>
+
+            <button
+              type="button"
+              aria-pressed={removeMode}
+              disabled={loading || !hasRemovable}
+              onClick={() => {
+                setRemoveMode((current) => !current)
+                setRemoveError('')
+              }}
+              className={`flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                removeMode
+                  ? 'border-[#a33d2c] bg-[#fff1ed] text-[#a33d2c]'
+                  : 'border-[#dfe3d8] bg-white text-[#536453] hover:bg-[#f3f4ee]'
+              }`}
+            >
+              <UserMinus aria-hidden="true" size={15} />
+              {removeMode ? 'Done' : 'Remove'}
+            </button>
+          </div>
         )}
       </div>
-      <p className="m-0 mt-1 text-xs text-[#81867c]">
-        {isAdmin(household)
-          ? 'Use the pencil icon to rename the house or manage members.'
-          : 'Only the admin can change this house.'}
-      </p>
+
+      {!admin && (
+        <p className="m-0 mt-1 text-xs text-[#81867c]">Only the admin can change this house.</p>
+      )}
+
+      {removeError && (
+        <p
+          role="alert"
+          className="mb-0 mt-4 rounded-xl bg-[#fff1ed] px-4 py-3 text-sm text-[#a33d2c]"
+        >
+          {removeError}
+        </p>
+      )}
 
       {loading ? (
         <div className="flex justify-center py-6 text-[#52704d]">
@@ -76,6 +144,22 @@ function HouseholdMembersCard({ household, refreshKey = 0 }) {
           {result.members.map((member) => (
             <MemberRow key={member.user_id} person={member}>
               <span className="text-xs text-[#81867c]">{roleLabel(member.role)}</span>
+              {removeMode && member.role !== 'owner' && (
+                <button
+                  type="button"
+                  disabled={removingId !== null}
+                  onClick={() => handleRemove(member)}
+                  aria-label={`Remove @${member.user_name}`}
+                  title="Remove from household"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#f1d3cc] text-[#a33d2c] transition hover:bg-[#fff1ed] disabled:opacity-50"
+                >
+                  {removingId === member.user_id ? (
+                    <LoaderCircle aria-hidden="true" size={15} className="animate-spin" />
+                  ) : (
+                    <UserMinus aria-hidden="true" size={15} />
+                  )}
+                </button>
+              )}
             </MemberRow>
           ))}
         </ul>

@@ -1,205 +1,159 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import InventoryPage from '../src/pages/InventoryPage.jsx'
+import { describe, expect, it, vi } from 'vitest'
+import HouseholdBar from '../src/components/house/HouseholdBar.jsx'
 
-// Without an AuthProvider there is no user id, so the hook uses the plain key.
-const ACTIVE_HOUSEHOLD_KEY = 'beechef.activeHousehold'
+vi.mock('framer-motion', async () => import('./helpers/mockFramerMotion.jsx'))
 
-const tomatoes = { id: 23001, name: 'Tomatoes', item_type: 'ingredient', category: 'VEGETABLE', default_unit: 'g' }
-const milk = { id: 41001, name: 'Milk', item_type: 'ingredient', category: 'DAIRY_BREAKFAST', default_unit: 'ml' }
+const alexsKitchen = { id: 1, name: "Alex's kitchen", role: 'owner' }
+const familyKitchen = { id: 2, name: 'Family kitchen', role: 'owner' }
+const weekendFlat = { id: 3, name: 'Weekend apartment', role: 'member' }
+const households = [alexsKitchen, familyKitchen, weekendFlat]
 
-const entry = (id, householdId, item, quantity, unit) => ({
-  id,
-  household_id: householdId,
-  item_id: item.id,
-  is_available: true,
-  quantity,
-  unit,
-  location: 'fridge',
-  created_at: '2026-11-01T10:00:00Z',
-  updated_at: '2026-11-01T10:00:00Z',
-  item,
-})
-
-const jsonResponse = (status, body) => ({
-  ok: status >= 200 && status < 300,
-  status,
-  json: async () => body,
-})
-
-/**
- * Minimal fake backend: households, members, and per-household inventory.
- * Every request is recorded so tests can check what the page asked for.
- */
-function createBackend({ households, inventory }) {
-  const state = { households: structuredClone(households), inventory: structuredClone(inventory) }
-  const fetchMock = vi.fn(async (url, options = {}) => {
-    const method = (options.method || 'GET').toUpperCase()
-    const path = String(url)
-
-    if (path.endsWith('/api/v1/households') && method === 'GET') {
-      return jsonResponse(200, state.households)
-    }
-    const householdMatch = path.match(/\/api\/v1\/households\/(\d+)$/)
-    if (householdMatch && method === 'PATCH') {
-      const id = Number(householdMatch[1])
-      const household = state.households.find((item) => item.id === id)
-      Object.assign(household, JSON.parse(options.body))
-      return jsonResponse(200, household)
-    }
-    if (householdMatch && method === 'DELETE') {
-      const id = Number(householdMatch[1])
-      state.households = state.households.filter((item) => item.id !== id)
-      return { ok: true, status: 204, json: async () => Promise.reject(new SyntaxError('empty')) }
-    }
-    if (/\/api\/v1\/households\/\d+\/members$/.test(path)) {
-      return jsonResponse(200, [])
-    }
-    if (path.includes('/api/v1/inventory') && method === 'GET') {
-      const householdId = Number(new URLSearchParams(path.split('?')[1] || '').get('household_id'))
-      return jsonResponse(200, state.inventory.filter((item) => item.household_id === householdId))
-    }
-    return jsonResponse(200, [])
-  })
-  return { fetchMock, state }
-}
-
-const mainHouse = { id: 10, name: 'Main House', role: 'owner', created_at: '2026-11-01T10:00:00Z' }
-const summerFlat = { id: 20, name: 'Summer Flat', role: 'member', created_at: '2026-11-02T10:00:00Z' }
-const defaultInventory = [entry(1, 10, tomatoes, 500, 'g'), entry(2, 20, milk, 1000, 'ml')]
-
-function setup({ households = [mainHouse, summerFlat], inventory = defaultInventory } = {}) {
-  const backend = createBackend({ households, inventory })
-  vi.stubGlobal('fetch', backend.fetchMock)
-  render(
+function renderBar(props = {}) {
+  const onSelect = vi.fn()
+  const view = render(
     <MemoryRouter>
-      <InventoryPage />
+      <HouseholdBar
+        households={households}
+        activeHousehold={alexsKitchen}
+        onSelect={onSelect}
+        {...props}
+      />
     </MemoryRouter>,
   )
-  return backend
+  return { onSelect, ...view }
 }
 
-const selector = () => screen.getByRole('button', { name: 'Choose household' })
-const requestedInventoryFor = (fetchMock, householdId) =>
-  fetchMock.mock.calls.some(([url]) =>
-    String(url).includes(`/api/v1/inventory?household_id=${householdId}`),
-  )
+const selectorButton = () => screen.getByRole('button', { name: 'Choose household' })
+const householdList = () => screen.getByRole('listbox', { name: 'Households' })
 
-beforeEach(() => {
-  localStorage.clear()
-  localStorage.setItem('access_token', 'fake-jwt-token')
-})
+describe('HouseholdBar selector', () => {
+  it('shows the active household on a collapsed selector', () => {
+    renderBar()
 
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
-
-describe('Inventory household bar', () => {
-  it('shows the active household above the inventory', async () => {
-    setup()
-
-    expect(await screen.findByText('Tomatoes')).toBeInTheDocument()
-    expect(selector()).toHaveTextContent('Main House')
+    expect(selectorButton()).toHaveTextContent("Alex's kitchen")
+    expect(selectorButton()).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
   })
 
-  it('opens the household the user worked in last', async () => {
-    localStorage.setItem(ACTIVE_HOUSEHOLD_KEY, '20')
-    const { fetchMock } = setup()
+  it('renders nothing when there is no active household', () => {
+    const { container } = renderBar({ activeHousehold: null })
 
-    expect(await screen.findByText('Milk')).toBeInTheDocument()
-    expect(selector()).toHaveTextContent('Summer Flat')
-    expect(screen.queryByText('Tomatoes')).not.toBeInTheDocument()
-    expect(requestedInventoryFor(fetchMock, 10)).toBe(false)
+    expect(container).toBeEmptyDOMElement()
   })
 
-  it('switches household from the dropdown and remembers the choice', async () => {
+  it('opens a panel listing the households with roles and marks the current one', async () => {
     const user = userEvent.setup()
-    setup()
+    renderBar()
 
-    await screen.findByText('Tomatoes')
-    await user.click(selector())
-    await user.click(screen.getByRole('option', { name: /Summer Flat/ }))
+    await user.click(selectorButton())
 
-    expect(await screen.findByText('Milk')).toBeInTheDocument()
-    expect(screen.queryByText('Tomatoes')).not.toBeInTheDocument()
-    expect(localStorage.getItem(ACTIVE_HOUSEHOLD_KEY)).toBe('20')
+    const panel = screen.getByRole('dialog', { name: 'Choose household' })
+    expect(selectorButton()).toHaveAttribute('aria-expanded', 'true')
+    expect(within(panel).getByText('Your houses')).toBeInTheDocument()
+    expect(within(panel).getByText("Current: Alex's kitchen")).toBeInTheDocument()
+    const options = within(householdList()).getAllByRole('option')
+    expect(options).toHaveLength(3)
+    expect(options[0]).toHaveAccessibleName(/Alex's kitchen/)
+    expect(options[0]).toHaveAttribute('aria-selected', 'true')
+    expect(options[0]).toHaveTextContent('Admin')
+    expect(options[2]).toHaveTextContent('Weekend apartment')
+    expect(options[2]).toHaveTextContent('Member')
+    expect(options[2]).toHaveAttribute('aria-selected', 'false')
   })
 
-  it('shows edit and delete only while an admin household is active', async () => {
+  it('moves focus to the current household when the panel opens', async () => {
     const user = userEvent.setup()
-    setup()
+    renderBar()
 
-    await screen.findByText('Tomatoes')
-    expect(screen.getByRole('button', { name: 'Edit household' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Delete household' })).toBeInTheDocument()
+    await user.click(selectorButton())
 
-    await user.click(selector())
-    await user.click(screen.getByRole('option', { name: /Summer Flat/ }))
-    await screen.findByText('Milk')
-
-    expect(screen.queryByRole('button', { name: 'Edit household' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Delete household' })).not.toBeInTheDocument()
+    expect(within(householdList()).getAllByRole('option')[0]).toHaveFocus()
   })
 
-  it('renames the active household through the edit dialog', async () => {
+  it('switches household and closes the panel', async () => {
     const user = userEvent.setup()
-    setup()
+    const { onSelect } = renderBar()
 
-    await screen.findByText('Tomatoes')
-    await user.click(screen.getByRole('button', { name: 'Edit household' }))
-    const dialog = screen.getByRole('dialog', { name: 'Edit household' })
-    const input = within(dialog).getByLabelText('Household name')
-    await user.clear(input)
-    await user.type(input, 'Cozy House')
-    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }))
+    await user.click(selectorButton())
+    await user.click(within(householdList()).getByRole('option', { name: /Weekend apartment/ }))
 
-    await waitFor(() => expect(selector()).toHaveTextContent('Cozy House'))
+    expect(onSelect).toHaveBeenCalledWith(3)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('moves to the next household after deleting the active one', async () => {
+  it('selects with the keyboard', async () => {
     const user = userEvent.setup()
-    const { fetchMock } = setup()
+    const { onSelect } = renderBar()
 
-    await screen.findByText('Tomatoes')
-    await user.click(screen.getByRole('button', { name: 'Delete household' }))
-    await user.click(
-      within(screen.getByRole('dialog', { name: 'Delete household?' })).getByRole('button', {
-        name: 'Delete',
-      }),
-    )
+    await user.click(selectorButton())
+    within(householdList()).getByRole('option', { name: /Family kitchen/ }).focus()
+    await user.keyboard('{Enter}')
 
-    expect(await screen.findByText('Milk')).toBeInTheDocument()
-    expect(selector()).toHaveTextContent('Summer Flat')
-    expect(requestedInventoryFor(fetchMock, 20)).toBe(true)
+    expect(onSelect).toHaveBeenCalledWith(2)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('shows the create-household onboarding after deleting the last household', async () => {
+  it('just closes the panel when the current household is picked again', async () => {
     const user = userEvent.setup()
-    setup({ households: [mainHouse] })
+    const { onSelect } = renderBar()
 
-    await screen.findByText('Tomatoes')
-    await user.click(screen.getByRole('button', { name: 'Delete household' }))
-    await user.click(
-      within(screen.getByRole('dialog', { name: 'Delete household?' })).getByRole('button', {
-        name: 'Delete',
-      }),
-    )
+    await user.click(selectorButton())
+    await user.click(within(householdList()).getByRole('option', { name: /Alex's kitchen/ }))
 
-    expect(await screen.findByText('No Household Found')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Choose household' })).not.toBeInTheDocument()
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('locks the household bar while the inventory is in edit mode', async () => {
+  it('closes the panel with Escape or a click on the blurred backdrop', async () => {
     const user = userEvent.setup()
-    setup()
+    renderBar()
 
-    await screen.findByText('Tomatoes')
-    await user.click(screen.getByRole('button', { name: /Edit Inventory/i }))
+    await user.click(selectorButton())
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
-    expect(selector()).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Edit household' })).toBeDisabled()
+    await user.click(selectorButton())
+    await user.click(screen.getByTestId('grow-panel-backdrop'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('can hide the management link, for use on the management page itself', async () => {
+    const user = userEvent.setup()
+    renderBar({ showManageLink: false })
+
+    await user.click(selectorButton())
+
+    expect(screen.queryByRole('link', { name: 'Create new house' })).not.toBeInTheDocument()
+  })
+
+  it('locks the selector while disabled', async () => {
+    const user = userEvent.setup()
+    renderBar({ disabled: true })
+
+    expect(selectorButton()).toBeDisabled()
+    await user.click(selectorButton())
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('works the same in the inline variant used on the My Houses page', async () => {
+    const user = userEvent.setup()
+    const { onSelect } = renderBar({ variant: 'inline' })
+
+    await user.click(selectorButton())
+    await user.click(within(householdList()).getByRole('option', { name: /Family kitchen/ }))
+
+    expect(onSelect).toHaveBeenCalledWith(2)
+  })
+
+  it('no longer offers edit or delete, even to admins', () => {
+    renderBar()
+
+    expect(screen.queryByRole('button', { name: 'Edit household' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete household' })).not.toBeInTheDocument()
   })
 })

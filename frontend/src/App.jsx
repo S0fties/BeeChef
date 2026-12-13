@@ -4,6 +4,7 @@ import PageWrapper from './components/layout/PageWrapper.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
 import InstallPromptBanner from './components/pwa/InstallPromptBanner.jsx'
 import OfflineBanner from './components/pwa/OfflineBanner.jsx'
+import HouseholdLayout from './components/layout/HouseholdLayout.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import SocialPage from './pages/SocialPage.jsx'
 import InventoryPage from './pages/InventoryPage.jsx'
@@ -13,13 +14,17 @@ import ProfilePage from './pages/ProfilePage.jsx'
 import PreferencesPage from './pages/PreferencesPage.jsx'
 import HouseholdPage from './pages/HouseholdPage.jsx'
 
+// `household: true` marks the pages that show the household bar.
 const routes = [
-  { path: '/recipes', navLabel: 'Recipe Generator', icon: Sparkles, component: RecipeGeneratorPage },
+  { path: '/recipes', navLabel: 'Recipe Generator', icon: Sparkles, component: RecipeGeneratorPage, household: true },
   { path: '/social', navLabel: 'Social', icon: Users, component: SocialPage },
-  { path: '/inventory', navLabel: 'Inventory', icon: Package, component: InventoryPage },
-  { path: '/shopping', navLabel: 'Shopping', icon: ShoppingBasket, component: ShoppingPage },
+  { path: '/inventory', navLabel: 'Inventory', icon: Package, component: InventoryPage, household: true },
+  { path: '/shopping', navLabel: 'Shopping', icon: ShoppingBasket, component: ShoppingPage, household: true },
   { path: '/profile', navLabel: 'Profile', icon: UserRound, component: ProfilePage },
 ]
+
+const householdRoutes = routes.filter((route) => route.household)
+const plainRoutes = routes.filter((route) => !route.household)
 
 function App() {
   return (
@@ -32,10 +37,19 @@ function App() {
         <Route element={<ProtectedRoute />}>
           <Route element={<PageWrapper routes={routes} />}>
             <Route index element={<Navigate to={routes[0].path} replace />} />
-            {routes.map(({ path, component: Page }) => (
+
+            {/* Pages with the household bar: HouseholdLayout renders the bar once, children render in its <Outlet /> */}
+            <Route element={<HouseholdLayout />}>
+              {householdRoutes.map(({ path, component: Page }) => (
+                <Route key={path} path={path.slice(1)} element={<Page />} />
+              ))}
+            </Route>
+
+            {/* Pages without it */}
+            {plainRoutes.map(({ path, component: Page }) => (
               <Route key={path} path={path.slice(1)} element={<Page />} />
             ))}
-             <Route path="preferences" element={<PreferencesPage />} />
+            <Route path="preferences" element={<PreferencesPage />} />
             <Route path="household" element={<HouseholdPage />} />
             <Route path="*" element={<Navigate to={routes[0].path} replace />} />
           </Route>

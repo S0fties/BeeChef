@@ -1,181 +1,138 @@
-import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, ChevronDown, Home, Pencil, Plus, Trash2 } from 'lucide-react'
-import DeleteHouseholdDialog from './DeleteHouseholdDialog.jsx'
-import EditHouseholdDialog from './EditHouseholdDialog.jsx'
-import { isAdmin, roleLabel } from './householdRoles.js'
+import { ArrowLeftRight, Check, Home, Plus } from 'lucide-react'
+import GrowPanel from './GrowPanel.jsx'
+import { roleLabel } from './householdRoles.js'
+
+const corners = (top, bottom) => ({
+  borderTopLeftRadius: top,
+  borderTopRightRadius: top,
+  borderBottomLeftRadius: bottom,
+  borderBottomRightRadius: bottom,
+})
+
+const VARIANTS = {
+  // Flat tab hanging from the top edge of the screen (used by HouseholdLayout).
+  tab: {
+    anchorClassName: 'mx-auto',
+    triggerClassName: 'h-8 px-3 text-[13px] font-semibold text-[#253b2d]',
+    contentClassName: '',
+    nameClassName: 'max-w-[220px] truncate sm:max-w-[320px]',
+    surfaceClassName: 'border border-t-0 border-[#dfe3d8] bg-white shadow-sm',
+    panelClassName: 'border-t-0',
+    triggerRadius: corners(0, 12),
+    panelRadius: corners(0, 24),
+  },
+  // Normal button placed inside a page row (used by the My Houses page).
+  inline: {
+    anchorClassName: 'w-full sm:w-auto',
+    triggerClassName: 'h-10 w-full px-3.5 text-sm font-semibold text-[#253b2d] sm:w-[260px]',
+    contentClassName: 'w-full',
+    nameClassName: 'flex-1 truncate text-left',
+    surfaceClassName: 'border border-[#dfe3d8] bg-white shadow-sm',
+    panelClassName: '',
+    triggerRadius: corners(12, 12),
+    panelRadius: corners(24, 24),
+  },
+}
 
 /**
- * Active household control shown at the top of household pages (UI-03):
- * a selector that drops down the user's households, plus the admin-only
- * pencil (edit name and members) and trash (delete) icons.
+ * Active household switcher. Closed: a box with the active house name and a
+ * swap icon. Open: the box grows into a panel listing the user's houses.
  *
- * It only reports changes through callbacks; the parent owns the household
- * list, usually through the useHouseholds hook.
+ * It only reports changes through callbacks; the parent owns the household list.
  */
 function HouseholdBar({
   households,
   activeHousehold,
   onSelect,
-  onUpdated,
-  onDeleted,
-  onMembersChanged,
   disabled = false,
   showManageLink = true,
+  variant = 'tab',
 }) {
-  const [open, setOpen] = useState(false)
-  // null | 'edit' | 'delete'
-  const [dialog, setDialog] = useState(null)
-  const containerRef = useRef(null)
-
-  useEffect(() => {
-    if (!open) return undefined
-    const handlePointerDown = (event) => {
-      if (!containerRef.current?.contains(event.target)) setOpen(false)
-    }
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('mousedown', handlePointerDown)
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown)
-      document.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [open])
-
   if (!activeHousehold) return null
 
-  const admin = isAdmin(activeHousehold)
+  const style = VARIANTS[variant] ?? VARIANTS.tab
 
-  const choose = (household) => {
-    setOpen(false)
+  const choose = (household, close) => {
     if (household.id !== activeHousehold.id) onSelect(household.id)
+    close()
   }
 
-  const handleOptionKeyDown = (event, household) => {
+  const handleOptionKeyDown = (event, household, close) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
-      choose(household)
+      choose(household, close)
     }
   }
 
-  const iconButtonClass =
-    'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#dfe3d8] bg-white transition disabled:cursor-not-allowed disabled:opacity-50'
+  const rowBase =
+    'flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-3 text-left outline-none transition focus-visible:ring-2 focus-visible:ring-[#36583b]'
 
   return (
-    <div className="flex items-center gap-2">
-      <div ref={containerRef} className="relative min-w-0 flex-1 sm:max-w-[320px] sm:flex-none">
-        <button
-          type="button"
-          aria-label="Choose household"
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          disabled={disabled}
-          onClick={() => setOpen((current) => !current)}
-          className="flex h-10 w-full items-center gap-2 rounded-lg border border-[#dfe3d8] bg-white px-3 text-left text-sm font-semibold text-[#253b2d] transition hover:border-[#c9d2c1] disabled:cursor-not-allowed disabled:opacity-50 sm:w-[260px]"
-        >
-          <Home aria-hidden="true" size={16} className="shrink-0 text-[#36583b]" />
-          <span className="min-w-0 flex-1 truncate">{activeHousehold.name}</span>
-          <ChevronDown
+    <GrowPanel
+      label="Choose household"
+      title="Your houses"
+      subtitle={`Current: ${activeHousehold.name}`}
+      disabled={disabled}
+      anchorClassName={style.anchorClassName}
+      triggerClassName={style.triggerClassName}
+      contentClassName={style.contentClassName}
+      surfaceClassName={style.surfaceClassName}
+      panelClassName={style.panelClassName}
+      triggerRadius={style.triggerRadius}
+      panelRadius={style.panelRadius}
+      trigger={
+        <>
+          <Home aria-hidden="true" size={variant === 'tab' ? 14 : 16} className="shrink-0 text-[#36583b]" />
+          <span className={`min-w-0 ${style.nameClassName}`}>{activeHousehold.name}</span>
+          <ArrowLeftRight
             aria-hidden="true"
-            size={16}
-            className={`shrink-0 text-[#777a72] transition-transform ${open ? 'rotate-180' : ''}`}
+            size={variant === 'tab' ? 13 : 15}
+            className="shrink-0 text-[#777a72]"
           />
-        </button>
+        </>
+      }
+    >
+      {(close) => (
+        <ul role="listbox" aria-label="Households" className="m-0 list-none p-2">
+          {households.map((household) => {
+            const selected = household.id === activeHousehold.id
+            return (
+              <li
+                key={household.id}
+                data-autofocus={selected ? '' : undefined}
+                role="option"
+                aria-selected={selected}
+                tabIndex={0}
+                onClick={() => choose(household, close)}
+                onKeyDown={(event) => handleOptionKeyDown(event, household, close)}
+                className={`${rowBase} ${selected ? 'bg-[#f1f4ed]' : 'hover:bg-[#f7f8f4]'}`}
+              >
+                <Home aria-hidden="true" size={16} className="shrink-0 text-[#36583b]" />
+                <div className="min-w-0 flex-1">
+                  <p className="m-0 truncate text-sm font-semibold text-[#253b2d]">{household.name}</p>
+                  <p className="m-0 text-[11px] text-[#81867c]">{roleLabel(household.role)}</p>
+                </div>
+                {selected && <Check aria-hidden="true" size={16} className="shrink-0 text-[#36583b]" />}
+              </li>
+            )
+          })}
 
-        {open && (
-          <div className="absolute left-0 top-[calc(100%+6px)] z-20 w-[min(320px,calc(100vw-32px))] overflow-hidden rounded-xl border border-[#e3e7dc] bg-white shadow-lg">
-            <div className="border-b border-[#eeefe8] px-4 py-3">
-              <p className="m-0 text-sm font-bold text-[#253b2d]">Choose household</p>
-              <p className="m-0 mt-0.5 truncate text-xs text-[#81867c]">
-                Current: {activeHousehold.name}
-              </p>
-            </div>
-            <ul role="listbox" aria-label="Households" className="m-0 max-h-72 list-none overflow-y-auto p-1.5">
-              {households.map((household) => {
-                const selected = household.id === activeHousehold.id
-                return (
-                  <li
-                    key={household.id}
-                    role="option"
-                    aria-selected={selected}
-                    tabIndex={0}
-                    onClick={() => choose(household)}
-                    onKeyDown={(event) => handleOptionKeyDown(event, household)}
-                    className={`flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 outline-none transition focus-visible:ring-2 focus-visible:ring-[#36583b] ${
-                      selected ? 'bg-[#f1f4ed]' : 'hover:bg-[#f7f8f4]'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="m-0 truncate text-sm font-semibold text-[#253b2d]">
-                        {household.name}
-                      </p>
-                      <p className="m-0 text-xs text-[#81867c]">{roleLabel(household.role)}</p>
-                    </div>
-                    {selected && <Check aria-hidden="true" size={16} className="text-[#36583b]" />}
-                  </li>
-                )
-              })}
-            </ul>
-            {showManageLink && (
+          {showManageLink && (
+            <li role="none" className="mt-1">
               <Link
                 to="/household"
-                onClick={() => setOpen(false)}
-                className="flex items-center gap-2 border-t border-[#eeefe8] px-4 py-3 text-xs font-semibold text-[#36583b] hover:bg-[#f7f8f4]"
+                onClick={close}
+                className={`${rowBase} border border-dashed border-[#c9d2c1] text-sm font-semibold text-[#36583b] hover:bg-[#f7f8f4]`}
               >
-                <Plus aria-hidden="true" size={14} />
-                Create or join a house
+                <Plus aria-hidden="true" size={16} className="shrink-0" />
+                Create or edit house
               </Link>
-            )}
-          </div>
-        )}
-      </div>
-
-      {admin && (
-        <>
-          <button
-            type="button"
-            aria-label="Edit household"
-            title="Edit household"
-            disabled={disabled}
-            onClick={() => setDialog('edit')}
-            className={`${iconButtonClass} text-[#36583b] hover:bg-[#f1f3ed]`}
-          >
-            <Pencil aria-hidden="true" size={16} />
-          </button>
-          <button
-            type="button"
-            aria-label="Delete household"
-            title="Delete household"
-            disabled={disabled}
-            onClick={() => setDialog('delete')}
-            className={`${iconButtonClass} text-[#a33d2c] hover:bg-[#fff1ed]`}
-          >
-            <Trash2 aria-hidden="true" size={16} />
-          </button>
-        </>
+            </li>
+          )}
+        </ul>
       )}
-
-      {dialog === 'edit' && (
-        <EditHouseholdDialog
-          household={activeHousehold}
-          onSaved={onUpdated}
-          onMembersChanged={onMembersChanged}
-          onClose={() => setDialog(null)}
-        />
-      )}
-      {dialog === 'delete' && (
-        <DeleteHouseholdDialog
-          household={activeHousehold}
-          onDeleted={(householdId) => {
-            setDialog(null)
-            onDeleted(householdId)
-          }}
-          onClose={() => setDialog(null)}
-        />
-      )}
-    </div>
+    </GrowPanel>
   )
 }
 

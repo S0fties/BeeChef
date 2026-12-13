@@ -7,6 +7,8 @@ import { AuthProvider } from '../src/context/AuthContext.jsx'
 import HouseholdPage from '../src/pages/HouseholdPage.jsx'
 import { ApiError, api } from '../src/services/api'
 
+vi.mock('framer-motion', async () => import('./helpers/mockFramerMotion.jsx'))
+
 // Only the network layer is replaced; ApiError and the token helpers stay real.
 vi.mock('../src/services/api', async (importOriginal) => {
   const actual = await importOriginal()
@@ -41,6 +43,9 @@ const alex = { user_id: 1, user_name: 'alex', name: 'Alex', surname: 'Owner', ro
 const maya = { user_id: 2, user_name: 'maya', name: 'Maya', surname: 'Member', role: 'member' }
 const sam = { user_id: 3, user_name: 'sam', name: 'Sam', surname: 'Member', role: 'member' }
 
+const omarFriend = { id: 4, user_name: 'omarali', name: 'Omar', surname: 'Ali' }
+const mayaFriend = { id: 2, user_name: 'maya', name: 'Maya', surname: 'Member' }
+
 const deferred = () => {
   let resolve
   const promise = new Promise((res) => {
@@ -59,6 +64,18 @@ function renderPage() {
 
 const selector = () => screen.getByRole('button', { name: 'Choose household' })
 const membersCard = () => screen.getByRole('region', { name: 'Members' })
+const createTrigger = () => screen.getByRole('button', { name: 'Create a new house' })
+const inviteTrigger = () => screen.getByRole('button', { name: 'Invite a friend' })
+const deleteTrigger = () => screen.getByRole('button', { name: 'Delete this house' })
+
+async function membersLoaded() {
+  await within(await screen.findByRole('region', { name: 'Members' })).findByText('Maya Member')
+}
+
+async function chooseHouse(user, name) {
+  await user.click(selector())
+  await user.click(screen.getByRole('option', { name }))
+}
 
 beforeEach(() => {
   localStorage.clear()
@@ -77,11 +94,13 @@ describe('HouseholdPage loading', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'My Houses' })).toBeInTheDocument()
     expect(screen.getByLabelText('Loading houses')).toBeInTheDocument()
+    expect(createTrigger()).toBeDisabled()
 
     pending.resolve([])
     await waitFor(() =>
       expect(screen.queryByLabelText('Loading houses')).not.toBeInTheDocument(),
     )
+    expect(createTrigger()).toBeEnabled()
   })
 
   it('links back to the profile page', () => {
@@ -116,22 +135,41 @@ describe('HouseholdPage without a house', () => {
     renderPage()
 
     expect(await screen.findByText('You are not part of a house yet.')).toBeInTheDocument()
-    expect(screen.getByRole('form', { name: 'Create a new house' })).toBeInTheDocument()
+    expect(createTrigger()).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Join a house' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Choose household' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Members' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete this house' })).not.toBeInTheDocument()
   })
 
-  it('makes a newly created house the active one and remembers it', async () => {
+  it('keeps the create form hidden until the Create house button is pressed', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await screen.findByText('You are not part of a house yet.')
+    expect(screen.queryByRole('form', { name: 'Create a new house' })).not.toBeInTheDocument()
+
+    await user.click(createTrigger())
+
+    const panel = screen.getByRole('dialog', { name: 'Create a new house' })
+    expect(within(panel).getByRole('form', { name: 'Create a new house' })).toBeInTheDocument()
+    expect(within(panel).getByLabelText('House name')).toHaveFocus()
+  })
+
+  it('creates a house from the panel, makes it active, remembers it and closes the panel', async () => {
     const user = userEvent.setup()
     api.createHousehold.mockResolvedValue(studentFlat)
     api.listHouseholdMembers.mockResolvedValue([alex])
     renderPage()
 
-    await user.type(await screen.findByLabelText('House name'), 'Student Flat')
-    await user.click(screen.getByRole('button', { name: 'Create house' }))
+    await screen.findByText('You are not part of a house yet.')
+    await user.click(createTrigger())
+    const panel = screen.getByRole('dialog', { name: 'Create a new house' })
+    await user.type(within(panel).getByLabelText('House name'), 'Student Flat')
+    await user.click(within(panel).getByRole('button', { name: 'Create house' }))
 
     await waitFor(() => expect(selector()).toHaveTextContent('Student Flat'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByText('You are not part of a house yet.')).not.toBeInTheDocument()
     expect(localStorage.getItem(ACTIVE_HOUSEHOLD_KEY)).toBe('1')
     expect(await within(membersCard()).findByText('Alex Owner')).toBeInTheDocument()
@@ -179,54 +217,58 @@ describe('HouseholdPage with houses', () => {
     expect(api.listHouseholdMembers).not.toHaveBeenCalledWith(1)
   })
 
-  it('does not link to itself from the household dropdown', async () => {
+  it('does not link to itself from the household panel', async () => {
     const user = userEvent.setup()
     renderPage()
 
     await user.click(await screen.findByRole('button', { name: 'Choose household' }))
 
     expect(screen.getByRole('listbox', { name: 'Households' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Create or join a house' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Create new house' })).not.toBeInTheDocument()
   })
 
-  it('lists the members of the active house with their roles', async () => {
+  it('lists the members of the active house with their roles and no count', async () => {
     renderPage()
 
-    expect(await within(await screen.findByRole('region', { name: 'Members' })).findByText('Maya Member')).toBeInTheDocument()
+    await membersLoaded()
     const rows = within(membersCard()).getAllByRole('listitem')
     expect(rows).toHaveLength(2)
     expect(rows[0]).toHaveAccessibleName('@alex')
     expect(rows[0]).toHaveTextContent('Admin')
     expect(rows[1]).toHaveTextContent('Member')
-    expect(within(membersCard()).getByText('2 members')).toBeInTheDocument()
+    expect(within(membersCard()).queryByText(/\d+ members?/)).not.toBeInTheDocument()
   })
 
   it('reloads the members when another house is chosen', async () => {
     const user = userEvent.setup()
     renderPage()
 
-    await within(await screen.findByRole('region', { name: 'Members' })).findByText('Maya Member')
-    await user.click(selector())
-    await user.click(screen.getByRole('option', { name: /Family Home/ }))
+    await membersLoaded()
+    await chooseHouse(user, /Family Home/)
 
     expect(await within(membersCard()).findByText('Sam Member')).toBeInTheDocument()
     expect(within(membersCard()).queryByText('Maya Member')).not.toBeInTheDocument()
     expect(localStorage.getItem(ACTIVE_HOUSEHOLD_KEY)).toBe('2')
   })
 
-  it('tells admins where to manage members and members who can', async () => {
+  it('gives admins every control and members none of them', async () => {
     const user = userEvent.setup()
     renderPage()
 
-    await within(await screen.findByRole('region', { name: 'Members' })).findByText('Maya Member')
-    expect(membersCard()).toHaveTextContent('Use the pencil icon to rename the house or manage members.')
+    await membersLoaded()
+    expect(inviteTrigger()).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Rename house' })).toBeInTheDocument()
+    expect(deleteTrigger()).toBeInTheDocument()
 
-    await user.click(selector())
-    await user.click(screen.getByRole('option', { name: /Family Home/ }))
+    await chooseHouse(user, /Family Home/)
 
     await within(membersCard()).findByText('Sam Member')
     expect(membersCard()).toHaveTextContent('Only the admin can change this house.')
-    expect(screen.queryByRole('button', { name: 'Edit household' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Invite a friend' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Rename house' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete this house' })).not.toBeInTheDocument()
   })
 
   it('shows an error when the members cannot be loaded', async () => {
@@ -239,40 +281,108 @@ describe('HouseholdPage with houses', () => {
     )
   })
 
-  it('refreshes the member list after a member is removed in the edit dialog', async () => {
+  it('can still create another house from the Create house button', async () => {
     const user = userEvent.setup()
-    api.removeHouseholdMember.mockResolvedValue(null)
+    const newHouse = { id: 7, name: 'Beach House', role: 'owner', created_at: '2026-12-01T10:00:00Z' }
+    api.createHousehold.mockResolvedValue(newHouse)
     renderPage()
 
-    await within(await screen.findByRole('region', { name: 'Members' })).findByText('Maya Member')
-    await user.click(screen.getByRole('button', { name: 'Edit household' }))
-    const dialog = screen.getByRole('dialog', { name: 'Edit household' })
-    const mayaRow = await within(dialog).findByRole('listitem', { name: '@maya' })
+    await membersLoaded()
+    await user.click(createTrigger())
+    const panel = screen.getByRole('dialog', { name: 'Create a new house' })
+    await user.type(within(panel).getByLabelText('House name'), 'Beach House')
+    await user.click(within(panel).getByRole('button', { name: 'Create house' }))
 
-    api.listHouseholdMembers.mockResolvedValue([alex])
-    await user.click(within(mayaRow).getByRole('button', { name: 'Remove @maya' }))
-    await user.click(within(mayaRow).getByRole('button', { name: 'Yes, remove' }))
-    await user.click(within(dialog).getByRole('button', { name: 'Back' }))
-
-    await waitFor(() =>
-      expect(within(membersCard()).queryByText('Maya Member')).not.toBeInTheDocument(),
-    )
-    expect(within(membersCard()).getByText('1 member')).toBeInTheDocument()
+    await waitFor(() => expect(selector()).toHaveTextContent('Beach House'))
+    expect(localStorage.getItem(ACTIVE_HOUSEHOLD_KEY)).toBe('7')
   })
 
-  it('renames the active house from the edit dialog', async () => {
+  it('renames the active house from the sliding rename row', async () => {
     const user = userEvent.setup()
     api.updateHousehold.mockResolvedValue({ ...studentFlat, name: 'Cozy Flat' })
     renderPage()
 
-    await user.click(await screen.findByRole('button', { name: 'Edit household' }))
-    const dialog = screen.getByRole('dialog', { name: 'Edit household' })
-    const input = within(dialog).getByLabelText('Household name')
+    await membersLoaded()
+    expect(screen.queryByLabelText('House name')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Rename house' }))
+    const input = screen.getByLabelText('House name')
     await user.clear(input)
     await user.type(input, 'Cozy Flat')
-    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }))
+    await user.click(screen.getByRole('button', { name: 'Save' }))
 
+    expect(api.updateHousehold).toHaveBeenCalledWith(1, { name: 'Cozy Flat' })
     await waitFor(() => expect(selector()).toHaveTextContent('Cozy Flat'))
+    expect(screen.queryByLabelText('House name')).not.toBeInTheDocument()
+  })
+
+  it('invites a friend from the Invite panel', async () => {
+    const user = userEvent.setup()
+    api.listFriends.mockResolvedValue([omarFriend, mayaFriend])
+    api.inviteToHousehold.mockResolvedValue({ id: 9, household_id: 1, status: 'pending' })
+    renderPage()
+
+    await membersLoaded()
+    await user.click(inviteTrigger())
+    const panel = screen.getByRole('dialog', { name: 'Invite a friend' })
+    await within(panel).findByText('Omar Ali')
+    const friends = within(panel).getByRole('list', { name: 'Accepted friends' })
+    expect(within(friends).getByRole('listitem', { name: '@maya' })).toHaveTextContent(
+      'Already a member',
+    )
+    await user.click(within(friends).getByRole('button', { name: 'Invite @omarali' }))
+
+    expect(api.inviteToHousehold).toHaveBeenCalledWith(1, 4)
+    expect(await within(friends).findByText('Invited')).toBeInTheDocument()
+  })
+
+  it('removes a member in remove mode without asking for confirmation', async () => {
+    const user = userEvent.setup()
+    api.removeHouseholdMember.mockResolvedValue(null)
+    renderPage()
+
+    await membersLoaded()
+    expect(screen.queryByRole('button', { name: 'Remove @maya' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(screen.queryByRole('button', { name: 'Remove @alex' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Remove @maya' }))
+
+    expect(api.removeHouseholdMember).toHaveBeenCalledWith(1, 2)
+    await waitFor(() =>
+      expect(within(membersCard()).queryByText('Maya Member')).not.toBeInTheDocument(),
+    )
+  })
+
+  it('puts the delete button at the very bottom and asks before deleting', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await membersLoaded()
+    const everything = screen.getByRole('heading', { level: 1 }).closest('section')
+    const buttons = within(everything).getAllByRole('button')
+    expect(buttons[buttons.length - 1]).toBe(deleteTrigger())
+
+    await user.click(deleteTrigger())
+
+    const panel = screen.getByRole('dialog', { name: 'Delete this house' })
+    expect(within(panel).getByRole('heading', { name: 'Delete Student Flat?' })).toBeInTheDocument()
+    expect(api.deleteHousehold).not.toHaveBeenCalled()
+  })
+
+  it('keeps the house when the delete panel is cancelled', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await membersLoaded()
+    await user.click(deleteTrigger())
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Delete this house' })).getByRole('button', {
+        name: 'Cancel',
+      }),
+    )
+
+    expect(api.deleteHousehold).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(selector()).toHaveTextContent('Student Flat')
   })
 
   it('moves to the next house after the active one is deleted', async () => {
@@ -280,22 +390,24 @@ describe('HouseholdPage with houses', () => {
     api.deleteHousehold.mockResolvedValue(null)
     renderPage()
 
-    await user.click(await screen.findByRole('button', { name: 'Delete household' }))
+    await membersLoaded()
+    await user.click(deleteTrigger())
     await user.click(
-      within(screen.getByRole('dialog', { name: 'Delete household?' })).getByRole('button', {
-        name: 'Delete',
+      within(screen.getByRole('dialog', { name: 'Delete this house' })).getByRole('button', {
+        name: 'Yes, delete forever',
       }),
     )
 
+    expect(api.deleteHousehold).toHaveBeenCalledWith(1)
     await waitFor(() => expect(selector()).toHaveTextContent('Family Home'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(await within(membersCard()).findByText('Sam Member')).toBeInTheDocument()
   })
 
-  it('still offers to create or join another house', async () => {
+  it('still offers pending invitations to join another house', async () => {
     renderPage()
 
     await screen.findByRole('button', { name: 'Choose household' })
-    expect(screen.getByRole('form', { name: 'Create a new house' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Join a house' })).toBeInTheDocument()
   })
 })

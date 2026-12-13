@@ -12,8 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { fetchCatalogItems, getItemImageUrl } from '../api/inventory.js'
-import HouseholdBar from '../components/house/HouseholdBar.jsx'
-import { useHouseholds } from '../hooks/useHouseholds'
+import { useActiveHousehold } from '../context/HouseHoldContext.js'
 import { api } from '../services/api'
 
 const buttonClass =
@@ -217,15 +216,12 @@ function ClearListDialog({ onCancel, onConfirm, saving }) {
 
 function ShoppingPage() {
   const {
-    households,
     activeHousehold,
+    reload: reloadHouseholds,
     loading: householdsLoading,
     error: householdsError,
-    reload: reloadHouseholds,
-    selectHousehold,
-    updateHousehold,
-    removeHousehold,
-  } = useHouseholds()
+  } = useActiveHousehold()
+
   const activeHouseholdId = activeHousehold?.id ?? null
   const [shoppingList, setShoppingList] = useState(null)
   const [loadedHouseholdId, setLoadedHouseholdId] = useState(null)
@@ -403,19 +399,6 @@ function ShoppingPage() {
           <h1 className="m-0 text-[clamp(32px,5vw,48px)] font-bold tracking-[-1.5px] text-[#253b2d]">
             Shopping
           </h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {activeHousehold && (
-            <HouseholdBar
-              households={households}
-              activeHousehold={activeHousehold}
-              onSelect={selectHousehold}
-              onUpdated={updateHousehold}
-              onDeleted={removeHousehold}
-              onMembersChanged={reloadHouseholds}
-              disabled={busy}
-            />
-          )}
         </div>
       </div>
 
