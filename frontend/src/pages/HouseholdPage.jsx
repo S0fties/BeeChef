@@ -1,16 +1,22 @@
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, LoaderCircle } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowLeft, LoaderCircle, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import CreateHouseForm from '../components/house/CreateHouseForm.jsx'
+import DeleteHouseholdConfirm from '../components/house/DeleteHouseholdConfirm.jsx'
+import GrowPanel from '../components/house/GrowPanel.jsx'
 import HouseholdBar from '../components/house/HouseholdBar.jsx'
 import HouseholdMembersCard from '../components/house/HouseholdMembersCard.jsx'
 import PendingInvitations from '../components/house/PendingInvitations.jsx'
+import RenameHouseholdForm from '../components/house/RenameHouseholdForm.jsx'
+import { isAdmin } from '../components/house/householdRoles.js'
 import { useHouseholds } from '../hooks/useHouseholds'
 
 /**
- * My Houses (reached from Profile): the same household bar as Inventory, the
- * members of the active house, and the create / join flows. The active house
- * is shared with Inventory through useHouseholds.
+ * My Houses (reached from Profile): the household selector with the rename box,
+ * the members of the active house, pending invitations, and (admin only) delete
+ * at the very bottom. Creating a house is the button next to the title.
+ *
+ * This page is outside HouseholdLayout, so it owns its own useHouseholds() state.
  */
 function HouseholdPage() {
   const {
@@ -24,7 +30,8 @@ function HouseholdPage() {
     updateHousehold,
     removeHousehold,
   } = useHouseholds()
-  const [membersRefreshKey, setMembersRefreshKey] = useState(0)
+  const admin = isAdmin(activeHousehold)
+  const [renaming, setRenaming] = useState(false)
 
   return (
     <section className="w-full space-y-6">
@@ -36,14 +43,43 @@ function HouseholdPage() {
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Back to profile
         </Link>
-        <h1 className="m-0 text-[clamp(32px,5vw,48px)] font-bold tracking-[-1.5px] text-[#253b2d]">
-          My Houses
-        </h1>
-        <p className="m-0 mt-1 text-sm text-[#7a8075]">
-          Share a kitchen with the people you live with.
-        </p>
-      </div>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="m-0 text-[clamp(32px,5vw,48px)] font-bold tracking-[-1.5px] text-[#253b2d]">
+              My Houses
+            </h1>
+          </div>
 
+          <GrowPanel
+            label="Create a new house"
+            disabled={loading}
+            triggerClassName="h-10 px-4 text-sm font-semibold text-[#36583b]"
+            trigger={
+              <>
+                <Plus aria-hidden="true" size={16} />
+                <span>Create house</span>
+              </>
+            }
+          >
+            {(close) => (
+              <div className="p-3">
+                <CreateHouseForm
+                  onCreated={(created) => {
+                    addHousehold(created)
+                    close()
+                  }}
+                />
+              </div>
+            )}
+          </GrowPanel>
+        </div>
+        <div>
+          <p className="m-0 mt-1 text-sm text-[#7a8075]">
+            Share a kitchen with the people you live with.
+          </p>
+        </div>
+      </div>
+      
       {loading ? (
         <div className="flex justify-center py-12 text-[#52704d]">
           <LoaderCircle aria-label="Loading houses" size={26} className="animate-spin" />
@@ -68,19 +104,27 @@ function HouseholdPage() {
         <>
           {activeHousehold ? (
             <div className="space-y-4">
-              <HouseholdBar
-                households={households}
-                activeHousehold={activeHousehold}
-                onSelect={selectHousehold}
-                onUpdated={updateHousehold}
-                onDeleted={removeHousehold}
-                onMembersChanged={() => setMembersRefreshKey((key) => key + 1)}
-                showManageLink={false}
-              />
-              <HouseholdMembersCard
-                household={activeHousehold}
-                refreshKey={membersRefreshKey}
-              />
+              <div className={`flex gap-2.5 ${
+                renaming ? 'flex-col items-start' : 'flex-row items-center'
+              } sm:flex-row sm:items-center`}>
+                <HouseholdBar
+                  variant="inline"
+                  households={households}
+                  activeHousehold={activeHousehold}
+                  onSelect={selectHousehold}
+                  showManageLink={false}
+                />
+
+                {admin && (
+                  <RenameHouseholdForm
+                    key={activeHousehold.id}
+                    household={activeHousehold}
+                    onSaved={updateHousehold}
+                    onEditingChange={setRenaming}
+                  />
+                )}
+              </div>
+              <HouseholdMembersCard key={activeHousehold.id} household={activeHousehold} />
             </div>
           ) : (
             <p className="m-0 rounded-2xl bg-[#edf2e8] px-4 py-3 text-sm font-medium text-[#36583b]">
@@ -88,10 +132,44 @@ function HouseholdPage() {
             </p>
           )}
 
-          <div className="grid items-start gap-4 md:grid-cols-2">
-            <CreateHouseForm onCreated={addHousehold} />
-            <PendingInvitations onJoined={addHousehold} />
-          </div>
+          <PendingInvitations onJoined={addHousehold} />
+
+          {activeHousehold && admin && (
+            <div className="flex flex-col items-center border-t border-[#eeefe8] pt-8 text-center">
+              <GrowPanel
+                key={activeHousehold.id}
+                label="Delete this house"
+                anchorClassName="mx-auto"
+                triggerClassName="group h-14 px-8 text-base font-bold text-white"
+                surfaceClassName="border border-[#7a2e21] bg-[#a33d2c] shadow-md group-hover:bg-[#8f3526]"
+                panelSurfaceClassName="border border-[#7a2e21] bg-[#a33d2c]"
+                triggerRadius={{
+                  borderTopLeftRadius: 16,
+                  borderTopRightRadius: 16,
+                  borderBottomLeftRadius: 16,
+                  borderBottomRightRadius: 16,
+                }}
+                trigger={
+                  <>
+                    <TriangleAlert aria-hidden="true" size={20} />
+                    <span>Delete this house</span>
+                    <Trash2 aria-hidden="true" size={20} />
+                  </>
+                }
+              >
+                {(close) => (
+                  <DeleteHouseholdConfirm
+                    household={activeHousehold}
+                    onDeleted={removeHousehold}
+                    onClose={close}
+                  />
+                )}
+              </GrowPanel>
+              <p className="m-0 mt-3 max-w-sm text-xs text-[#a33d2c]">
+                This permanently deletes {activeHousehold.name}.
+              </p>
+            </div>
+          )}
         </>
       )}
     </section>

@@ -1,8 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import HouseholdLayout from '../src/components/layout/HouseholdLayout.jsx'
 import InventoryPage from '../src/pages/InventoryPage.jsx'
+
+vi.mock('framer-motion', async () => import('./helpers/mockFramerMotion.jsx'))
 
 const SAMPLE_CATALOG = [
   {
@@ -186,6 +189,23 @@ function mockFetchImplementation(inventoryState, householdsState = structuredClo
   })
 }
 
+// InventoryPage reads the active house from HouseholdLayout, which also renders
+// the household switcher, so it is always rendered inside that layout route.
+function renderInventory(before = null) {
+  return render(
+    <>
+      {before}
+      <MemoryRouter>
+        <Routes>
+          <Route element={<HouseholdLayout />}>
+            <Route path="/" element={<InventoryPage />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </>,
+  )
+}
+
 describe('InventoryPage UI and API integration', () => {
   beforeEach(() => {
     localStorage.clear()
@@ -197,7 +217,7 @@ describe('InventoryPage UI and API integration', () => {
     const state = structuredClone(INITIAL_INVENTORY)
     vi.stubGlobal('fetch', mockFetchImplementation(state))
 
-    render(<InventoryPage />)
+    renderInventory()
 
     // Wait for initial inventory items to appear
     await waitFor(() => {
@@ -233,7 +253,7 @@ describe('InventoryPage UI and API integration', () => {
     const state = structuredClone(INITIAL_INVENTORY)
     vi.stubGlobal('fetch', mockFetchImplementation(state))
 
-    render(<InventoryPage />)
+    renderInventory()
     await waitFor(() => {
       expect(screen.getByText('Air Fryer')).toBeInTheDocument()
     })
@@ -258,7 +278,7 @@ describe('InventoryPage UI and API integration', () => {
     const fetchMock = mockFetchImplementation(state)
     vi.stubGlobal('fetch', fetchMock)
 
-    render(<InventoryPage />)
+    renderInventory()
 
     await waitFor(() => {
       expect(screen.getByText('Tomatoes')).toBeInTheDocument()
@@ -306,7 +326,7 @@ describe('InventoryPage UI and API integration', () => {
     const fetchMock = mockFetchImplementation(state)
     vi.stubGlobal('fetch', fetchMock)
 
-    render(<InventoryPage />)
+    renderInventory()
     await waitFor(() => {
       expect(screen.getByText('500 g')).toBeInTheDocument()
     })
@@ -348,7 +368,7 @@ describe('InventoryPage UI and API integration', () => {
     const user = userEvent.setup()
     vi.stubGlobal('fetch', mockFetchImplementation(structuredClone(INITIAL_INVENTORY)))
 
-    render(<InventoryPage />)
+    renderInventory()
     await waitFor(() => {
       expect(screen.getByText('Tomatoes')).toBeInTheDocument()
     })
@@ -378,13 +398,10 @@ describe('InventoryPage UI and API integration', () => {
     const fetchMock = mockFetchImplementation(state)
     vi.stubGlobal('fetch', fetchMock)
 
-    render(
-      <>
-        <header data-testid="main-nav-header">
-          <nav aria-label="Main navigation">Nav</nav>
-        </header>
-        <InventoryPage />
-      </>,
+    renderInventory(
+      <header data-testid="main-nav-header">
+        <nav aria-label="Main navigation">Nav</nav>
+      </header>,
     )
     await waitFor(() => {
       expect(screen.getByText('500 g')).toBeInTheDocument()
@@ -416,7 +433,7 @@ describe('InventoryPage UI and API integration', () => {
     const state = structuredClone(INITIAL_INVENTORY)
     vi.stubGlobal('fetch', mockFetchImplementation(state))
 
-    render(<InventoryPage />)
+    renderInventory()
 
     await waitFor(() => {
       expect(screen.getByText('500 g')).toBeInTheDocument()
@@ -442,7 +459,7 @@ describe('InventoryPage UI and API integration', () => {
     const state = structuredClone(INITIAL_INVENTORY)
     vi.stubGlobal('fetch', mockFetchImplementation(state))
 
-    render(<InventoryPage />)
+    renderInventory()
 
     await waitFor(() => {
       expect(screen.getByText('Tomatoes')).toBeInTheDocument()
@@ -464,7 +481,7 @@ describe('InventoryPage UI and API integration', () => {
     const fetchMock = mockFetchImplementation([], [])
     vi.stubGlobal('fetch', fetchMock)
 
-    render(<InventoryPage />)
+    renderInventory()
 
     await waitFor(() => {
       expect(screen.getByText('No Household Found')).toBeInTheDocument()
@@ -511,12 +528,7 @@ describe('InventoryPage UI and API integration', () => {
     const fetchMock = mockFetchImplementation(state, households)
     vi.stubGlobal('fetch', fetchMock)
 
-    // The household dropdown links to /household, so it needs a router.
-    render(
-      <MemoryRouter>
-        <InventoryPage />
-      </MemoryRouter>,
-    )
+    renderInventory()
 
     await waitFor(() => {
       expect(screen.getByText('Tomatoes')).toBeInTheDocument()
@@ -563,7 +575,7 @@ describe('InventoryPage UI and API integration', () => {
     ]
     vi.stubGlobal('fetch', mockFetchImplementation(state))
 
-    render(<InventoryPage />)
+    renderInventory()
 
     await waitFor(() => {
       expect(screen.getByText('Tomatoes')).toBeInTheDocument()
@@ -600,5 +612,23 @@ describe('InventoryPage UI and API integration', () => {
     expect(within(counterGroup).getByText('Lemon')).toBeInTheDocument()
     expect(within(counterGroup).queryByText('Air Fryer')).not.toBeInTheDocument()
   })
-})
 
+  it('shows the household switcher on top and locks it while editing the inventory', async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal('fetch', mockFetchImplementation(structuredClone(INITIAL_INVENTORY)))
+
+    renderInventory()
+    await waitFor(() => {
+      expect(screen.getByText('Tomatoes')).toBeInTheDocument()
+    })
+
+    const switcher = screen.getByRole('button', { name: 'Choose household' })
+    expect(switcher).toHaveTextContent('BeeChef House')
+    expect(switcher).toBeEnabled()
+
+    // Switching house mid-edit would save the staged changes into the wrong house.
+    await user.click(screen.getByRole('button', { name: /Edit Inventory/i }))
+    expect(screen.getByRole('button', { name: 'Choose household' })).toBeDisabled()
+
+  })
+})

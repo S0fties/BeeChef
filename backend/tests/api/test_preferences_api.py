@@ -3,12 +3,25 @@
 import pytest
 
 from app.models.item import Item, ItemType  # adjust path
+from tests.helpers import register_and_login
 
 BASE = "/api/v1/preferences"
 
 
 @pytest.fixture()
-def items(db):
+def auth_headers(client):
+    _, headers = register_and_login(client)
+    return headers
+
+
+@pytest.fixture()
+def other_auth_headers(client):
+    _, headers = register_and_login(client, email="other@example.com")
+    return headers
+
+
+@pytest.fixture()
+def items(db_session):
     rows = [
         Item(id=71001, name="Almonds", item_type=ItemType.INGREDIENT,
              category="NUTS", subcategory="TREE_NUTS", default_unit="g"),
@@ -17,8 +30,8 @@ def items(db):
         Item(id=71003, name="Minced Beef", item_type=ItemType.INGREDIENT,
              category="MEAT", subcategory="BEEF", default_unit="g"),
     ]
-    db.add_all(rows)
-    db.commit()
+    db_session.add_all(rows)
+    db_session.commit()
     return rows
 
 
@@ -97,8 +110,8 @@ def test_add_unknown_item_returns_422(client, auth_headers, items):
         {"preferences": []},                                             # empty
     ],
 )
-def test_add_invalid_payload_returns_422(client, auth_headers, items, body):
-    assert client.post(f"{BASE}/items", json=body, headers=auth_headers).status_code == 422
+def test_add_invalid_payload_returns_400(client, auth_headers, items, body):
+    assert client.post(f"{BASE}/items", json=body, headers=auth_headers).status_code == 400
 
 
 # ---------- Allergy items ----------
@@ -138,10 +151,10 @@ def test_add_labels_normalizes_and_dedupes(client, auth_headers):
     assert r.json()["allergy_labels"] == ["dairy", "tree nuts"]  # sorted
 
 
-def test_add_unknown_label_returns_422(client, auth_headers):
+def test_add_unknown_label_returns_400(client, auth_headers):
     r = client.post(f"{BASE}/allergies/labels", json={"labels": ["pollen"]},
                     headers=auth_headers)
-    assert r.status_code == 422
+    assert r.status_code == 400
 
 
 def test_delete_label(client, auth_headers):

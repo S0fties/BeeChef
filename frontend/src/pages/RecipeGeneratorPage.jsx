@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useActiveHousehold } from '../context/HouseHoldContext.js'
 import {
   BookOpen,
   Check,
@@ -39,10 +39,8 @@ import {
   RecipeEditor,
 } from '../components/recipes'
 import { approvalStatusOf, toRecipeCardData } from '../utils/recipeAdapter.js'
-import HouseholdBar from '../components/house/HouseholdBar.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useRecipeGeneration } from '../context/recipeGeneration.js'
-import { useHouseholds } from '../hooks/useHouseholds.js'
 import { api } from '../services/api'
 
 const MIN_SERVINGS = 1
@@ -137,18 +135,11 @@ function RecipeGeneratorPage() {
   const [personalFormOpen, setPersonalFormOpen] = useState(false)
   const [personalEditingId, setPersonalEditingId] = useState(null)
 
-  const {
-    households,
-    activeHousehold,
-    loading: householdsLoading,
-    error: householdsError,
-    selectHousehold,
-    updateHousehold,
-    removeHousehold,
-  } = useHouseholds()
+const { activeHousehold, setSwitchLocked } = useActiveHousehold()
 
   // Members of the active house. The result remembers which request it answers,
   // so a stale list is never shown for another house while the new one loads.
+  // eslint-disable-next-line
   const [membersRefresh, setMembersRefresh] = useState(0)
   const [membersResult, setMembersResult] = useState({ key: null, members: [], error: '' })
   // The selection is tied to the house it was made in, so switching house clears it.
@@ -179,6 +170,11 @@ function RecipeGeneratorPage() {
       ignore = true
     }
   }, [householdId, membersKey])
+
+  useEffect(() => {
+    setSwitchLocked(generating)
+    return () => setSwitchLocked(false)
+  }, [generating, setSwitchLocked])
 
   const toggleMember = (userId) => {
     setSelection({ householdId, ids: toggleValue(selectedMemberIds, userId) })
@@ -430,43 +426,6 @@ function RecipeGeneratorPage() {
         className="rounded-2xl border border-[#e4e8de] bg-white p-5 shadow-2xs"
       >
         <fieldset disabled={generating} className="m-0 min-w-0 space-y-5 border-0 p-0">
-          {householdsLoading ? (
-            <div className="flex py-2 text-[#52704d]">
-              <LoaderCircle aria-label="Loading houses" size={20} className="animate-spin" />
-            </div>
-          ) : householdsError ? (
-            <p role="alert" className="m-0 text-xs font-medium text-[#b42318]">
-              {householdsError}
-            </p>
-          ) : !activeHousehold ? (
-            <p className="m-0 text-xs text-[#697065]">
-              You are not in a house yet.{' '}
-              <Link to="/household" className="font-semibold text-[#36583b] underline">
-                Create or join a house
-              </Link>{' '}
-              to get recipes from its storage.
-            </p>
-          ) : (
-            <HouseholdBar
-              households={households}
-              activeHousehold={activeHousehold}
-              onSelect={(id) => {
-                setLoading(true)
-                setPersonalFormOpen(false)
-                setPersonalEditingId(null)
-                selectHousehold(id)
-              }}
-              onUpdated={updateHousehold}
-              onDeleted={(id) => {
-                setLoading(true)
-                setPersonalFormOpen(false)
-                setPersonalEditingId(null)
-                removeHousehold(id)
-              }}
-              onMembersChanged={() => setMembersRefresh((current) => current + 1)}
-              disabled={generating}
-            />
-          )}
 
           {activeHousehold && (
             <div>

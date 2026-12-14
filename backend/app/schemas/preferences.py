@@ -99,10 +99,11 @@ class AllergyItemOut(BaseModel):
 # ---------- Allergy labels (text, sent to the LLM) ----------
 
 def _normalize_labels(v: list[str]) -> list[str]:
-    unknown = [s for s in v if s not in ALLERGY_LABELS]
+    normalized = [s.strip().lower() for s in v]
+    unknown = [s for s in normalized if s not in ALLERGY_LABELS]
     if unknown:
         raise ValueError(f"Unknown allergy label(s): {', '.join(unknown)}")
-    return _dedupe(v)
+    return _dedupe(normalized)
 
 
 class AllergyLabelAdd(BaseModel):

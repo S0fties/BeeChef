@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import HouseholdLayout from '../src/components/layout/HouseholdLayout.jsx'
 import RecipeGeneratorPage from '../src/pages/RecipeGeneratorPage.jsx'
 import RecipeGenerationToast from '../src/components/layout/RecipeGenerationToast.jsx'
 import { RecipeGenerationProvider } from '../src/context/RecipeGenerationContext.jsx'
@@ -9,6 +10,8 @@ import * as recipesApi from '../src/api/recipes.js'
 import { useHouseholds } from '../src/hooks/useHouseholds.js'
 import { useCatalogItems } from '../src/hooks/useCatalogItems.js'
 import { api } from '../src/services/api'
+
+vi.mock('framer-motion', async () => import('./helpers/mockFramerMotion.jsx'))
 
 vi.mock('../src/context/AuthContext.jsx', () => ({
   useAuth: () => ({
@@ -77,13 +80,19 @@ function mockHouseholds(active = HOUSE, households = active ? [active] : []) {
   })
 }
 
+// The page reads the active house from HouseholdLayout, which gets it from the
+// mocked useHouseholds hook above.
 function renderPage() {
   // A new element each time: re-rendering the identical element object would
   // make React skip the update, and the mocked hook is not state-driven.
   const ui = () => (
     <MemoryRouter>
       <RecipeGenerationProvider>
-        <RecipeGeneratorPage />
+        <Routes>
+          <Route element={<HouseholdLayout />}>
+            <Route path="/" element={<RecipeGeneratorPage />} />
+          </Route>
+        </Routes>
       </RecipeGenerationProvider>
     </MemoryRouter>
   )
@@ -248,6 +257,30 @@ describe('RecipeGeneratorPage', () => {
     })
   })
 
+  it('locks the household switcher while recipes are being generated', async () => {
+    const user = userEvent.setup()
+    let finish
+    recipesApi.generateRecipe.mockImplementation(
+      () => new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+
+    renderPage()
+    await screen.findByText('Chickpea Bowl')
+    expect(screen.getByRole('button', { name: 'Choose household' })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: /Regenerate recipes/ }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Choose household' })).toBeDisabled(),
+    )
+
+    finish([SOUP])
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Choose household' })).toBeEnabled(),
+    )
+  })
+
   it('shows the error and keeps the list when generation fails', async () => {
     const user = userEvent.setup()
     recipesApi.generateRecipe.mockRejectedValue(
@@ -294,7 +327,9 @@ describe('RecipeGeneratorPage', () => {
     renderPage()
     await screen.findByText('Chickpea Bowl')
 
-    expect(screen.getByRole('link', { name: 'Create or join a house' })).toHaveAttribute(
+    // The "not in a house yet" message now comes from the household layout.
+    expect(screen.queryByRole('button', { name: 'Choose household' })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: 'Create or join a house' })[0]).toHaveAttribute(
       'href',
       '/household',
     )
@@ -547,7 +582,9 @@ function renderWithOtherPage() {
     <MemoryRouter initialEntries={['/recipes']}>
       <RecipeGenerationProvider>
         <Routes>
-          <Route path="/recipes" element={<RecipeGeneratorPage />} />
+          <Route element={<HouseholdLayout />}>
+            <Route path="/recipes" element={<RecipeGeneratorPage />} />
+          </Route>
           <Route path="/inventory" element={<p>Inventory page</p>} />
         </Routes>
         <Link to="/inventory">Go to inventory</Link>

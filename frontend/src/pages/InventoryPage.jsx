@@ -19,13 +19,12 @@ import {
   formatCategoryLabel,
   updateInventoryEntry,
 } from '../api/inventory.js'
-import HouseholdBar from '../components/house/HouseholdBar.jsx'
+import { useActiveHousehold } from '../context/HouseHoldContext.js'
 import DeleteInventoryModal from '../components/inventory/DeleteInventoryModal.jsx'
 import EditInventoryModal from '../components/inventory/EditInventoryModal.jsx'
 import InventoryEditor from '../components/inventory/InventoryEditor.jsx'
 import InventoryItemCard from '../components/inventory/InventoryItemCard.jsx'
 import ReceiptScanModal from '../components/inventory/ReceiptScanModal.jsx'
-import { useHouseholds } from '../hooks/useHouseholds'
 
 const TYPE_TABS = [
   { id: 'all', label: 'All Items' },
@@ -85,16 +84,14 @@ function InventoryPage() {
   // The household list and the active household come from the shared hook, so
   // Inventory opens the house the user worked in last (also used by My Houses).
   const {
-    households,
     activeHousehold,
+    addHousehold,
+    reload: reloadHouseholds,
     loading: householdsLoading,
     error: householdsError,
-    reload: reloadHouseholds,
-    selectHousehold,
-    addHousehold,
-    updateHousehold,
-    removeHousehold,
-  } = useHouseholds()
+    setSwitchLocked,
+  } = useActiveHousehold()
+
   const activeHouseholdId = activeHousehold?.id ?? null
 
   const [entries, setEntries] = useState([])
@@ -167,11 +164,10 @@ function InventoryPage() {
     }
   }
 
-  const handleSelectHousehold = (householdId) => {
-    setIsEditMode(false)
-    setError('')
-    selectHousehold(householdId)
-  }
+  useEffect(() => {
+    setSwitchLocked(isEditMode)
+    return () => setSwitchLocked(false)
+  }, [isEditMode, setSwitchLocked])
 
   const handleCreateHousehold = async (e) => {
     e.preventDefault()
@@ -284,22 +280,11 @@ function InventoryPage() {
     [applianceEntries],
   )
 
-  const hasNoHousehold = !householdsLoading && households.length === 0
+  const hasNoHousehold = !householdsLoading && !activeHousehold
   const shownError = householdsError || error
 
   return (
     <section className="w-full space-y-6">
-      {/* Active household: switch, edit and delete (UI-03) */}
-      {activeHousehold && (
-        <HouseholdBar
-          households={households}
-          activeHousehold={activeHousehold}
-          onSelect={handleSelectHousehold}
-          onUpdated={updateHousehold}
-          onDeleted={removeHousehold}
-          disabled={isEditMode}
-        />
-      )}
 
       {/* Page Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -656,7 +641,7 @@ function InventoryPage() {
       {isScanOpen && (
         <ReceiptScanModal
           onClose={() => setIsScanOpen(false)}
-          onItemsAdded={() => loadInventory()}
+          onItemsAdded={() => loadInventory(activeHouseholdId)}
         />
       )}
     </section>
