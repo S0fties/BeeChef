@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import delete, or_, select
+from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -33,6 +33,7 @@ from app.models.user import User
 from app.schemas.recipe import (
     DeductionLine,
     FavoriteMealResponse,
+    RecipeCreate,
     RecipeDecisionResponse,
     RecipeGenerateRequest,
     RecipeRead,
@@ -62,6 +63,37 @@ def _normalize_tags(raw_tags: list[str] | None) -> list[str]:
     return normalized
 
 
+def _validate_recipe_ingredient_items(
+    db: Session,
+    ingredients: list[RecipeIngredient],
+) -> None:
+    item_ids = {ingredient.item_id for ingredient in ingredients if ingredient.item_id is not None}
+    if not item_ids:
+        return
+
+    items = {
+        item.id: item
+        for item in db.scalars(select(Item).where(Item.id.in_(item_ids))).all()
+    }
+    unknown_ids = item_ids - items.keys()
+    if unknown_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unknown catalog item id(s): {sorted(unknown_ids)}",
+        )
+
+    non_ingredient_ids = {
+        item_id
+        for item_id, item in items.items()
+        if item.item_type != ItemType.INGREDIENT
+    }
+    if non_ingredient_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Catalog item id(s) are not ingredients: {sorted(non_ingredient_ids)}",
+        )
+
+
 def _favorite_meal_ids(db: Session, user_id: int | None, meal_ids: list[UUID]) -> set[UUID]:
     if user_id is None or not meal_ids:
         return set()
@@ -80,6 +112,8 @@ def _to_recipe_read(recipe: Recipe, is_favorite: bool = False) -> RecipeRead:
         user_id=recipe.user_id,
         household_id=recipe.household_id,
         suggestion_group_id=recipe.suggestion_group_id,
+        is_personal=recipe.is_personal,
+        is_household_shared=recipe.is_household_shared,
         title=recipe.title,
         total_prep_minutes=recipe.total_prep_minutes,
         servings=recipe.servings,
@@ -269,11 +303,29 @@ def _get_accessible_recipe(db: Session, recipe_id: UUID, current_user: User | No
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Recipe not found",
         )
-    if not recipe.is_public and (current_user is None or recipe.user_id != current_user.id):
+    is_owner = current_user is not None and recipe.user_id == current_user.id
+    is_household_member = False
+    if (
+        recipe.is_personal
+        and current_user is not None
+        and recipe.household_id is not None
+    ):
+        is_household_member = db.scalar(
+            select(HouseholdMember.id).where(
+                HouseholdMember.household_id == recipe.household_id,
+                HouseholdMember.user_id == current_user.id,
+            )
+        ) is not None
+    is_shared_with_member = (
+        recipe.is_personal and recipe.is_household_shared and is_household_member
+    )
+    if not recipe.is_public and not is_owner and not is_shared_with_member:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have access to this private recipe",
         )
+    if recipe.is_household_shared and not is_household_member and not is_owner:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recipe not found")
     return recipe
 
 
@@ -563,6 +615,80 @@ def generate_and_save_recipes(
     return [_to_recipe_read(recipe, is_favorite=False) for recipe in recipes]
 
 
+def create_personal_recipe(
+    db: Session,
+    current_user: User,
+    payload: RecipeCreate,
+) -> RecipeRead:
+    household_id = (
+        inventory_service.resolve_user_household_id(
+            db, current_user, household_id=payload.household_id
+        )
+        if payload.is_household_shared
+        else None
+    )
+    _validate_recipe_ingredient_items(db, payload.ingredients)
+    recipe = Recipe(
+        user_id=current_user.id,
+        household_id=household_id,
+        title=payload.title,
+        total_prep_minutes=payload.total_prep_minutes,
+        servings=payload.servings,
+        tags=[tag.value for tag in payload.tags],
+        ingredients=[ingredient.model_dump(mode="json") for ingredient in payload.ingredients],
+        required_appliances=payload.required_appliances,
+        blocks=[block.model_dump(mode="json") for block in payload.blocks],
+        is_public=False,
+        is_personal=True,
+        is_household_shared=payload.is_household_shared,
+        status=RecipeStatus.SUGGESTED,
+    )
+    db.add(recipe)
+    db.commit()
+    db.refresh(recipe)
+    return _to_recipe_read(recipe)
+
+
+def list_personal_recipes(
+    db: Session,
+    current_user: User,
+    household_id: int | None,
+) -> list[RecipeRead]:
+    authorized_household_id = (
+        inventory_service.resolve_user_household_id(
+            db, current_user, household_id=household_id
+        )
+        if household_id is not None
+        else None
+    )
+    owned_recipes = Recipe.user_id == current_user.id
+    if authorized_household_id is None:
+        visibility_filter = owned_recipes
+    else:
+        household_shared_recipes = and_(
+            Recipe.household_id == authorized_household_id,
+            Recipe.is_household_shared.is_(True),
+        )
+        visibility_filter = or_(owned_recipes, household_shared_recipes)
+    recipes = list(
+        db.scalars(
+            select(Recipe)
+            .where(
+                Recipe.is_personal.is_(True),
+                visibility_filter,
+            )
+            .order_by(Recipe.created_at.desc())
+        ).all()
+    )
+    favorite_ids = _favorite_meal_ids(
+        db, current_user.id, [recipe.meal_id for recipe in recipes]
+    )
+    return [
+        _to_recipe_read(recipe, is_favorite=recipe.meal_id in favorite_ids)
+        for recipe in recipes
+    ]
+
+
 def list_recipes(
     db: Session,
     current_user: User | None,
@@ -570,6 +696,7 @@ def list_recipes(
     match_all: bool = False,
     only_mine: bool = False,
     statuses: list[RecipeStatus] | None = None,
+    exclude_personal: bool = False,
 ) -> list[RecipeRead]:
     """List recipes with PostgreSQL GIN-indexed array overlap (&&) or containment (@>).
 
@@ -579,6 +706,8 @@ def list_recipes(
     stmt = select(Recipe)
     if statuses:
         stmt = stmt.where(Recipe.status.in_(statuses))
+    if exclude_personal:
+        stmt = stmt.where(Recipe.is_personal.is_(False))
 
     if only_mine:
         if current_user is None:
@@ -643,6 +772,19 @@ def update_recipe(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the recipe owner can edit this recipe",
         )
+    if payload.is_household_shared is not None:
+        if not recipe.is_personal:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Only personal recipes can be shared with a household",
+            )
+        recipe.is_household_shared = payload.is_household_shared
+        if payload.is_household_shared:
+            recipe.household_id = inventory_service.resolve_user_household_id(
+                db, current_user, household_id=payload.household_id
+            )
+        else:
+            recipe.household_id = None
 
     changes_content = payload.ingredients is not None or payload.blocks is not None
     if changes_content and recipe.status != RecipeStatus.SUGGESTED:
@@ -651,21 +793,19 @@ def update_recipe(
             detail="This recipe has already been decided, so its ingredients can no longer change.",
         )
     if payload.ingredients is not None:
-        ids = {i.item_id for i in payload.ingredients if i.item_id is not None}
-        known = set(db.scalars(select(Item.id).where(Item.id.in_(ids)))) if ids else set()
-        if ids - known:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Unknown catalog item id(s): {sorted(ids - known)}",
-            )
+        _validate_recipe_ingredient_items(db, payload.ingredients)
         recipe.ingredients = [i.model_dump(mode="json") for i in payload.ingredients]
 
     if payload.title is not None:
         recipe.title = payload.title
     if payload.total_prep_minutes is not None:
         recipe.total_prep_minutes = payload.total_prep_minutes
+    if payload.servings is not None:
+        recipe.servings = payload.servings
     if payload.tags is not None:
         recipe.tags = [tag.value for tag in payload.tags]
+    if payload.required_appliances is not None:
+        recipe.required_appliances = payload.required_appliances
     if payload.blocks is not None:
         recipe.blocks = [block.model_dump(mode="json") for block in payload.blocks]
     if payload.is_public is not None:
@@ -722,12 +862,23 @@ def fork_recipe(
 
 
 def list_favorite_meals(db: Session, current_user: User) -> list[RecipeRead]:
+    member_households = select(HouseholdMember.household_id).where(
+        HouseholdMember.user_id == current_user.id
+    )
     stmt = (
         select(Recipe)
         .join(FavoriteMeal, FavoriteMeal.meal_id == Recipe.meal_id)
         .where(
             FavoriteMeal.user_id == current_user.id,
-            or_(Recipe.is_public.is_(True), Recipe.user_id == current_user.id),
+            or_(
+                Recipe.is_public.is_(True),
+                Recipe.user_id == current_user.id,
+                and_(
+                    Recipe.is_personal.is_(True),
+                    Recipe.is_household_shared.is_(True),
+                    Recipe.household_id.in_(member_households),
+                ),
+            ),
         )
         .order_by(FavoriteMeal.created_at.desc())
     )
