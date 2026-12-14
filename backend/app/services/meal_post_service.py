@@ -1,0 +1,207 @@
+"""Service layer for publishing meals to the social feeds."""
+
+import logging
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from uuid import UUID
+
+from fastapi import HTTPException, UploadFile, status
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.models.meal_post import MealImage, MealPost
+from app.models.recipe import Recipe
+from app.models.user import User
+from app.schemas.meal_post import MealFeedPage, MealPostAuthor, MealPostRead, PostRecipe
+from app.services.image_moderator import ImageModerationError, ImageModerator
+from app.services.image_validation import sniff_image_type
+
+logger = logging.getLogger(__name__)
+
+_UNSUPPORTED_PHOTO = "Unsupported file type. Upload a JPEG, PNG or WebP photo."
+_PUBLISH_FAILED = "Could not publish the meal. Please try again."
+_UNSUITABLE_PHOTO = "One of the photos isn't suitable for BeeChef. Please choose another one."
+_MODERATION_UNAVAILABLE = (
+    "Photos can't be checked right now. Try again later or share without photos."
+)
+
+
+def image_url(post_id: int, image_id: int) -> str:
+    return f"/api/v1/posts/{post_id}/images/{image_id}"
+
+
+def to_read(
+    post: MealPost, author: User, recipe: Recipe, image_ids: list[int]
+) -> MealPostRead:
+    return MealPostRead(
+        id=post.id,
+        description=post.description,
+        created_at=post.created_at,
+        author=MealPostAuthor.model_validate(author),
+        recipe=PostRecipe(
+            meal_id=recipe.meal_id,
+            title=recipe.title,
+            total_prep_minutes=recipe.total_prep_minutes,
+            servings=recipe.servings,
+            tags=recipe.tags,
+            ingredients=recipe.ingredients,
+            required_appliances=recipe.required_appliances,
+            blocks=recipe.blocks,
+        ),
+        image_urls=[image_url(post.id, image_id) for image_id in image_ids],
+    )
+
+
+def _get_shareable_recipe(db: Session, user: User, recipe_id: UUID) -> Recipe:
+    """Return a recipe the user may share: their own, or a public one.
+
+    Private recipes of other users get the same 404 as missing ones, so the
+    response does not reveal that they exist.
+    """
+    recipe = db.get(Recipe, recipe_id)
+    if recipe is None or not (recipe.is_public or recipe.user_id == user.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Recipe not found")
+    return recipe
+
+
+def _read_photo(file: UploadFile, position: int) -> MealImage:
+    """Read one upload into a MealImage, or raise 400/413 for a bad file."""
+    if file.content_type not in settings.ALLOWED_IMAGE_TYPES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _UNSUPPORTED_PHOTO)
+
+    max_bytes = settings.MAX_FILE_SIZE_MB * 1024 * 1024
+    # Reading one byte past the limit is enough to know the file is too big.
+    data = file.file.read(max_bytes + 1)
+    if not data:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "The uploaded photo is empty.")
+    if len(data) > max_bytes:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            f"Photo exceeds the {settings.MAX_FILE_SIZE_MB} MB limit.",
+        )
+
+    mime_type = sniff_image_type(data)
+    if mime_type is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _UNSUPPORTED_PHOTO)
+    return MealImage(position=position, image_data=data, mime_type=mime_type)
+
+
+def _moderate(images: list[MealImage], moderator: ImageModerator | None) -> None:
+    """Refuse the post unless every photo is confirmed safe (fail closed).
+
+    Photos are checked in parallel, so a post with four photos waits for
+    roughly one Gemini call instead of four in a row.
+    """
+    if not images:
+        return
+    if moderator is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _MODERATION_UNAVAILABLE)
+    try:
+        with ThreadPoolExecutor(max_workers=len(images)) as pool:
+            verdicts = list(
+                pool.map(lambda image: moderator.is_safe(image.image_data, image.mime_type), images)
+            )
+    except ImageModerationError:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _MODERATION_UNAVAILABLE)
+    if not all(verdicts):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _UNSUITABLE_PHOTO)
+
+
+def publish_meal(
+    db: Session,
+    author: User,
+    recipe_id: UUID,
+    description: str | None,
+    photos: list[UploadFile],
+    moderator: ImageModerator | None,
+) -> MealPostRead:
+    """Publish a recipe to the Global Feed with an optional caption and photos.
+
+    Cheap checks (count, recipe access, file type and size) run first, then
+    moderation, and only then is anything written. The post is saved with its
+    photos in one transaction, so a failure leaves nothing behind (UC-11 E1).
+    """
+    if len(photos) > settings.MAX_POST_IMAGES:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"You can add up to {settings.MAX_POST_IMAGES} photos.",
+        )
+    recipe = _get_shareable_recipe(db, author, recipe_id)
+    images = [_read_photo(photo, position) for position, photo in enumerate(photos)]
+    _moderate(images, moderator)
+
+    post = MealPost(
+        author_user_id=author.id,
+        recipe_id=recipe.meal_id,
+        description=description or None,
+        images=images,
+    )
+    db.add(post)
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Publishing a meal post failed")
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, _PUBLISH_FAILED)
+
+    db.refresh(post)
+    return to_read(post, author, recipe, [image.id for image in images])
+
+
+def _image_ids_by_post(db: Session, post_ids: list[int]) -> dict[int, list[int]]:
+    """Photo ids of the given posts in upload order, without the image bytes."""
+    rows = db.execute(
+        select(MealImage.post_id, MealImage.id)
+        .where(MealImage.post_id.in_(post_ids))
+        .order_by(MealImage.post_id, MealImage.position)
+    ).all()
+    grouped: dict[int, list[int]] = defaultdict(list)
+    for post_id, image_id in rows:
+        grouped[post_id].append(image_id)
+    return grouped
+
+
+def list_global_feed(
+    db: Session, limit: int, before_id: int | None = None
+) -> MealFeedPage:
+    """Return one page of every user's posts, newest first.
+
+    Ids grow with every insert, so ordering by id is the same as ordering by
+    publish time, and "id < before_id" picks up exactly where the last page
+    ended (keyset pagination). Photo ids come from one extra query for the
+    whole page; image bytes are never loaded here.
+    """
+    query = (
+        select(MealPost, User, Recipe)
+        .join(User, User.id == MealPost.author_user_id)
+        .join(Recipe, Recipe.meal_id == MealPost.recipe_id)
+        .order_by(MealPost.id.desc())
+        # One extra row tells us whether another page exists.
+        .limit(limit + 1)
+    )
+    if before_id is not None:
+        query = query.where(MealPost.id < before_id)
+
+    rows = db.execute(query).all()
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    image_ids = _image_ids_by_post(db, [post.id for post, _, _ in rows])
+    items = [
+        to_read(post, author, recipe, image_ids.get(post.id, []))
+        for post, author, recipe in rows
+    ]
+    return MealFeedPage(
+        items=items,
+        next_before_id=items[-1].id if has_more else None,
+    )
+
+
+def get_image_or_404(db: Session, post_id: int, image_id: int) -> MealImage:
+    image = db.scalar(
+        select(MealImage).where(MealImage.id == image_id, MealImage.post_id == post_id)
+    )
+    if image is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Image not found")
+    return image

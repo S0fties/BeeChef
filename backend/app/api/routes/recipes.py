@@ -14,6 +14,7 @@ from app.models.recipe import RecipeStatus
 from app.models.user import User
 from app.schemas.recipe import (
     FavoriteMealResponse,
+    RecipeCreate,
     RecipeDecisionResponse,
     RecipeGenerateRequest,
     RecipeRead,
@@ -65,11 +66,34 @@ def generate_recipes(
     return recipe_service.generate_and_save_recipes(db, current_user, payload, generator)
 
 
+@router.post(
+    "/personal", response_model=RecipeRead, status_code=status.HTTP_201_CREATED
+)
+def create_personal_recipe(
+    payload: RecipeCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a profile-only or household-shared recipe without marking it as cooked."""
+    return recipe_service.create_personal_recipe(db, current_user, payload)
+
+
+@router.get("/personal", response_model=list[RecipeRead])
+def list_personal_recipes(
+    household_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return the user's recipes and recipes shared with their selected household."""
+    return recipe_service.list_personal_recipes(db, current_user, household_id)
+
+
 @router.get("", response_model=list[RecipeRead])
 def list_recipes(
     tags: list[str] | None = Query(default=None),
     match_all: bool = Query(default=False),
     only_mine: bool = Query(default=False),
+    exclude_personal: bool = Query(default=False),
     recipe_status: list[RecipeStatus] | None = Query(default=None, alias="status"),
     db: Session = Depends(get_db),
     current_user: User | None = Depends(get_optional_current_user),
@@ -82,6 +106,7 @@ def list_recipes(
         match_all=match_all,
         only_mine=only_mine,
         statuses=recipe_status,
+        exclude_personal=exclude_personal,
     )
 
 

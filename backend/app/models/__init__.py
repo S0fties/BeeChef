@@ -11,6 +11,7 @@ from app.models.friend_request import FriendRequest, FriendRequestStatus
 from app.models.inventory_entry import InventoryEntry
 from app.models.invitation import Invitation, InvitationStatus
 from app.models.item import Item, ItemType
+from app.models.meal_post import MealImage, MealPost
 from app.models.recipe import (
     FavoriteMeal,
     Recipe,
@@ -35,6 +36,8 @@ __all__ = [
     "InvitationStatus",
     "Item",
     "ItemType",
+    "MealImage",
+    "MealPost",
     "Recipe",
     "RecipeConsumption",
     "RecipeGeneration",

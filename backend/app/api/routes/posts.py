@@ -1,0 +1,81 @@
+"""Meal post endpoints for the social feeds (/api/v1/posts)."""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user
+from app.db.session import get_db
+from app.models.user import User
+from app.schemas.meal_post import MealFeedPage, MealPostDescription, MealPostRead
+from app.services import meal_post_service
+from app.services.image_moderator import ImageModerator, get_image_moderator
+
+router = APIRouter(prefix="/api/v1/posts", tags=["posts"])
+
+# Posts cannot be edited, so a photo never changes once it is published.
+_IMAGE_CACHE_CONTROL = "private, max-age=86400, immutable"
+
+
+@router.post("", response_model=MealPostRead, status_code=status.HTTP_201_CREATED)
+def publish_meal(
+    recipe_id: Annotated[UUID, Form()],
+    # Swagger UI only shows file pickers in an array whose items are marked
+    # "format: binary"; FastAPI's OpenAPI 3.1 output uses contentMediaType instead.
+    # A plain list (not "list | None") also keeps anyOf out of the schema.
+    images: Annotated[
+        list[UploadFile],
+        File(
+            default_factory=list,
+            description="Optional JPEG, PNG or WebP photos",
+            json_schema_extra={"items": {"type": "string", "format": "binary"}},
+        ),
+    ],
+    description: Annotated[MealPostDescription | None, Form()] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    moderator: ImageModerator | None = Depends(get_image_moderator),
+):
+    """Share a recipe card to the Global Feed, with an optional caption and photos.
+
+    Photos are checked for family-safe content before anything is saved.
+    """
+    return meal_post_service.publish_meal(
+        db, current_user, recipe_id, description, images, moderator
+    )
+
+
+@router.get("", response_model=MealFeedPage)
+def list_global_feed(
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    before_id: Annotated[int | None, Query(gt=0)] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Global Feed: meals published by all users, newest first."""
+    return meal_post_service.list_global_feed(db, limit, before_id)
+
+
+@router.get(
+    "/{post_id}/images/{image_id}",
+    response_class=Response,
+    responses={200: {"content": {"image/*": {}}}},
+)
+def get_post_image(
+    post_id: int,
+    image_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return one photo of a post."""
+    image = meal_post_service.get_image_or_404(db, post_id, image_id)
+    return Response(
+        content=image.image_data,
+        media_type=image.mime_type,
+        headers={
+            "Cache-Control": _IMAGE_CACHE_CONTROL,
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
