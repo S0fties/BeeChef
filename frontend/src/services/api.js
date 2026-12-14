@@ -23,19 +23,49 @@ function errorMessage(detail) {
 }
 
 async function request(path, { method = "GET", body, auth = true } = {}) {
+  // FormData is sent as multipart; the browser adds the Content-Type with its boundary.
+  const isForm = body instanceof FormData;
   const headers = {};
-  if (body) headers["Content-Type"] = "application/json";
+  if (body && !isForm) headers["Content-Type"] = "application/json";
   const token = getToken();
   if (auth && token) headers.Authorization = `Bearer ${token}`;
 
   const res = await fetch(`${API_URL}${path}`, {
     method,
     headers,
-    body: body ? JSON.stringify(body) : undefined,
+    body: isForm ? body : body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(res.status, errorMessage(data?.detail));
   return data;
+}
+
+// <img src> cannot send the Authorization header, so protected images are
+// downloaded here and shown through an object URL instead.
+async function requestBlob(path) {
+  const headers = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const res = await fetch(`${API_URL}${path}`, { method: "GET", headers });
+  if (!res.ok) throw new ApiError(res.status, "Could not load the image");
+  return res.blob();
+}
+
+function mealPostForm({ recipeId, description, images = [] }) {
+  const form = new FormData();
+  form.append("recipe_id", recipeId);
+  if (description) form.append("description", description);
+  images.forEach((image) => form.append("images", image));
+  return form;
+}
+
+function feedQuery({ beforeId, limit } = {}) {
+  const params = new URLSearchParams();
+  if (beforeId != null) params.set("before_id", beforeId);
+  if (limit != null) params.set("limit", limit);
+  const query = params.toString();
+  return query ? `?${query}` : "";
 }
 
 export const api = {
@@ -119,4 +149,13 @@ export const api = {
     `/api/v1/shopping-list?${new URLSearchParams({ household_id: householdId })}`,
     { method: "DELETE" },
   ),
+
+  // Global Feed, newest first. Pass the previous page's next_before_id as beforeId.
+  listMealPosts: (options) => request(`/api/v1/posts${feedQuery(options)}`),
+  fetchImage: (path)       => requestBlob(path),
+  // A post shares one recipe; photos are optional and moderated by the backend.
+  publishMealPost: (meal)  => request("/api/v1/posts", {
+    method: "POST",
+    body: mealPostForm(meal),
+  }),
 };

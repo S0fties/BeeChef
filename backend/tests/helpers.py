@@ -6,6 +6,8 @@ from app.models.household import Household
 from app.models.household_member import HouseholdMember, HouseholdRole
 from app.models.friend_request import FriendRequest, FriendRequestStatus
 from app.models.invitation import Invitation, InvitationStatus
+from app.models.meal_post import MealImage, MealPost
+from app.models.recipe import Recipe
 from app.models.user import User
 
 PASSWORD = "correct-horse-battery"
@@ -107,3 +109,57 @@ def add_friendship(db_session, requester_user_id, recipient_user_id) -> FriendRe
     db_session.add(request)
     db_session.commit()
     return request
+
+SAMPLE_BLOCKS = [
+    {
+        "block_id": "sauce",
+        "title": "Tomato sauce",
+        "is_assembly": False,
+        "steps": [
+            {
+                "step_order": 1,
+                "action": "simmer",
+                "target_ingredients": ["tomato"],
+                "parameters": {"duration_sec": 600},
+                "instruction_text": "Simmer the tomatoes for 10 minutes.",
+            }
+        ],
+    }
+]
+
+
+def add_recipe(db_session, user_id, title="Tomato pasta", is_public=False) -> Recipe:
+    recipe = Recipe(
+        user_id=user_id,
+        title=title,
+        total_prep_minutes=25,
+        servings=2,
+        tags=["quick"],
+        blocks=SAMPLE_BLOCKS,
+        ingredients=[
+            {"item_id": 7, "name": "tomato", "quantity": 3, "unit": "piece", "missing": True}
+        ],
+        required_appliances=["stove"],
+        is_public=is_public,
+    )
+    db_session.add(recipe)
+    db_session.commit()
+    return recipe
+
+
+def add_meal_post(
+    db_session, author_user_id, recipe_id, description=None, images=()
+) -> MealPost:
+    """Insert a post directly. `images` is a list of (bytes, mime_type) pairs."""
+    post = MealPost(
+        author_user_id=author_user_id,
+        recipe_id=recipe_id,
+        description=description,
+        images=[
+            MealImage(position=index, image_data=data, mime_type=mime_type)
+            for index, (data, mime_type) in enumerate(images)
+        ],
+    )
+    db_session.add(post)
+    db_session.commit()
+    return post

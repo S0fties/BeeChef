@@ -22,11 +22,13 @@ vi.mock('../src/services/api', () => ({
     removeFriend: vi.fn(),
     acceptFriendRequest: vi.fn(),
     declineFriendRequest: vi.fn(),
+    listMealPosts: vi.fn(),
   },
 }))
 
 beforeEach(() => {
   vi.resetAllMocks()
+  api.listMealPosts.mockResolvedValue({ items: [], next_before_id: null })
   api.listFriendRequests.mockResolvedValue([])
   api.listSentFriendRequests.mockResolvedValue([])
   api.cancelFriendRequest.mockResolvedValue(null)
@@ -56,7 +58,7 @@ const openRequestsDialog = async (user) => {
 }
 
 describe('SocialPage', () => {
-  it('keeps global and friends feeds empty', async () => {
+  it('opens on the global feed and keeps the friends feed empty', async () => {
     const user = userEvent.setup()
     render(<SocialPage />)
 
@@ -64,7 +66,8 @@ describe('SocialPage', () => {
       'aria-selected',
       'true',
     )
-    expect(screen.getByRole('tabpanel', { name: 'global feed' })).toBeEmptyDOMElement()
+    expect(screen.getByRole('tabpanel', { name: 'global feed' })).toBeInTheDocument()
+    expect(api.listMealPosts).toHaveBeenCalledTimes(1)
 
     await user.click(screen.getByRole('tab', { name: 'Friends' }))
 
@@ -75,7 +78,7 @@ describe('SocialPage', () => {
     expect(screen.getByRole('tabpanel', { name: 'friends feed' })).toBeInTheDocument()
     expect(screen.getByRole('tabpanel', { name: 'friends feed' })).toBeEmptyDOMElement()
     await user.click(screen.getByRole('tab', { name: 'Global' }))
-    expect(screen.getByRole('tabpanel', { name: 'global feed' })).toBeEmptyDOMElement()
+    expect(screen.getByRole('tabpanel', { name: 'global feed' })).toBeInTheDocument()
     expect(api.listFriends).not.toHaveBeenCalled()
     expect(api.searchUsers).not.toHaveBeenCalled()
   })

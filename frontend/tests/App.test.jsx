@@ -27,6 +27,7 @@ vi.mock('../src/services/api', async (importOriginal) => {
       listSentFriendRequests: vi.fn(),
       cancelFriendRequest: vi.fn(),
       listHouseholds: vi.fn(),
+      listMealPosts: vi.fn(),
     },
   }
 })
@@ -45,6 +46,7 @@ function renderApp(initialPath = '/', { authenticated = true } = {}) {
     api.me.mockResolvedValue(testUser)
     api.listFriendRequests.mockResolvedValue([])
     api.listHouseholds.mockResolvedValue([])
+    api.listMealPosts.mockResolvedValue({ items: [], next_before_id: null })
   }
   return render(
     <MemoryRouter initialEntries={[initialPath]}>
