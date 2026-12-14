@@ -15,7 +15,10 @@ COPY data ./data
 COPY app ./app
 COPY entrypoint.sh /app/entrypoint.sh
 
-RUN sed -i 's/\r$//' /app/entrypoint.sh && chmod +x /app/entrypoint.sh
+RUN sed -i 's/\r$//' /app/entrypoint.sh && chmod +x /app/entrypoint.sh && \
+    groupadd --system appuser && useradd --system --gid appuser --home-dir /app appuser && \
+    mkdir -p /app/uploads /app/private_receipts && \
+    chown -R appuser:appuser /app
 
 EXPOSE 8000
 

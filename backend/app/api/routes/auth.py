@@ -4,6 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.rate_limit import rate_limit, user_rate_limit
 from app.core.security import (
     DUMMY_HASH,
     create_access_token,
@@ -17,7 +18,12 @@ from app.schemas.user import Token, UserCreate, UserLogin, UserRead, PasswordCha
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 
-@router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=UserRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("auth_register", max_requests=20, window_seconds=300))],
+)
 def register(payload: UserCreate, db: Session = Depends(get_db)):
     email = payload.email.lower()
     user_name = payload.user_name
@@ -44,7 +50,11 @@ def register(payload: UserCreate, db: Session = Depends(get_db)):
     return user
 
 
-@router.post("/login", response_model=Token)
+@router.post(
+    "/login",
+    response_model=Token,
+    dependencies=[Depends(rate_limit("auth_login", max_requests=15, window_seconds=60))],
+)
 def login(payload: UserLogin, db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.email == payload.email.strip().lower()))
 
@@ -62,7 +72,11 @@ def login(payload: UserLogin, db: Session = Depends(get_db)):
     return Token(access_token=create_access_token(str(user.id)))
 
 
-@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
+@router.post(
+    "/change-password",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(user_rate_limit("auth_change_password", max_requests=10, window_seconds=300))],
+)
 def change_password(payload: PasswordChange, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if not verify_password(payload.current_password, current_user.hashed_password):
         raise HTTPException(

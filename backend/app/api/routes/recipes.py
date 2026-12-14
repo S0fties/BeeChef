@@ -8,6 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
 from app.api.deps import bearer_scheme, get_current_user
+from app.core.rate_limit import user_rate_limit
 from app.core.security import decode_access_token
 from app.db.session import get_db
 from app.models.recipe import RecipeStatus
@@ -54,7 +55,10 @@ def get_optional_current_user(
 
 
 @router.post(
-    "/generate", response_model=list[RecipeRead], status_code=status.HTTP_201_CREATED
+    "/generate",
+    response_model=list[RecipeRead],
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(user_rate_limit("recipes_generate", max_requests=10, window_seconds=60))],
 )
 def generate_recipes(
     payload: RecipeGenerateRequest,

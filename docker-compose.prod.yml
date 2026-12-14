@@ -37,6 +37,7 @@ services:
       MEDIA_API_SECRET: ${MEDIA_API_SECRET:-}
     volumes:
       - uploads_prod_data:/app/uploads
+      - receipts_prod_data:/app/private_receipts
     depends_on:
       db:
         condition: service_healthy
@@ -68,5 +69,6 @@ services:
 volumes:
   postgres_prod_data:
   uploads_prod_data:
+  receipts_prod_data:
   caddy_data:
   caddy_config:

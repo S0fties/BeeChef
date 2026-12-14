@@ -7,6 +7,10 @@ class Settings(BaseSettings):
     DATABASE_URL: str
     TEST_DATABASE_URL: str | None = None
 
+    # --- APP ---
+    ENVIRONMENT: str = "development"
+    RATE_LIMIT_ENABLED: bool = True
+
     # --- SECURITY ---
     SECRET_KEY: str 
     ALGORITHM: str = "HS256"
@@ -34,9 +38,10 @@ class Settings(BaseSettings):
     # Free-tier Gemini model. Use "gemini-3.8-flash" for better accuracy (lower daily quota).
     RECEIPT_MODEL: str = "gemini-3.5-flash-lite"
     RECEIPT_MAX_CANDIDATES: int = 60
-    # Receipt photos live in uploads/receipts/<household_id>/ only while a scan is in progress;
-    # they are deleted when the flow ends, or after RECEIPT_TTL_MINUTES if it is abandoned.
+    # Receipt photos live in private_receipts/<household_id>/ (outside public /uploads)
+    # only while a scan is in progress; deleted when the flow ends or after RECEIPT_TTL_MINUTES.
     RECEIPT_TTL_MINUTES: int = 60
+    PRIVATE_RECEIPT_DIR: Path = Path(__file__).resolve().parent.parent.parent / "private_receipts"
 
     # --- RECIPE GENERATION (UC: generate / review recipes) ---
     # Which AI provider is tried first. The other one is the backup, if its key is set.
@@ -55,7 +60,7 @@ class Settings(BaseSettings):
     
     @property
     def RECEIPT_DIR(self) -> Path:
-        return self.UPLOAD_DIR / "receipts"
+        return self.PRIVATE_RECEIPT_DIR
 
     model_config = SettingsConfigDict(
         env_file=(".env"),

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.rate_limit import user_rate_limit
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.receipt import (
@@ -25,7 +26,12 @@ def _household(db: Session, user: User, household_id: int | None) -> int:
     return inventory_service.resolve_user_household_id(db, user, household_id=household_id)
 
 
-@router.post("", response_model=ReceiptUploadResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=ReceiptUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(user_rate_limit("receipts_upload", max_requests=20, window_seconds=60))],
+)
 def upload_receipt(
     file: UploadFile = File(..., description="Receipt image (JPEG, PNG or WebP)"),
     household_id: int | None = Query(default=None),
@@ -38,7 +44,11 @@ def upload_receipt(
     return receipt_service.upload_receipt(storage, hid, file)
 
 
-@router.post("/{receipt_id}/scan", response_model=ReceiptScanResponse)
+@router.post(
+    "/{receipt_id}/scan",
+    response_model=ReceiptScanResponse,
+    dependencies=[Depends(user_rate_limit("receipts_scan", max_requests=10, window_seconds=60))],
+)
 def scan_receipt(
     receipt_id: UUID,
     household_id: int | None = Query(default=None),

@@ -12,6 +12,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.prompt_guard import sanitize_user_prompt
 from app.models.recipe import RecipeStatus
 from app.schemas.recipe_ai import RecipeBlock, RecipeIngredient, RecipeTag
 
@@ -47,9 +48,7 @@ class RecipeGenerateRequest(BaseModel):
     @field_validator("prompt")
     @classmethod
     def strip_prompt(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        return value.strip() or None
+        return sanitize_user_prompt(value)
 
     @field_validator("member_ids", "diets", "meal_types")
     @classmethod

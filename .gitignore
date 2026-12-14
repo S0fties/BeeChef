@@ -11,6 +11,7 @@ htmlcov/
 
 # Uploads
 backend/uploads/
+backend/private_receipts/
 
 # --- Node.js / React ---
 node_modules/
