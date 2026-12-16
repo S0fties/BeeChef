@@ -12,6 +12,7 @@ import RecipeGeneratorPage from './pages/RecipeGeneratorPage.jsx'
 import ShoppingPage from './pages/ShoppingPage.jsx'
 import ProfilePage from './pages/ProfilePage.jsx'
 import PreferencesPage from './pages/PreferencesPage.jsx'
+import DietsPage from './pages/DietsPage.jsx'
 import HouseholdPage from './pages/HouseholdPage.jsx'
 
 // `household: true` marks the pages that show the household bar.
@@ -50,7 +51,8 @@ function App() {
               <Route key={path} path={path.slice(1)} element={<Page />} />
             ))}
             <Route path="preferences" element={<PreferencesPage />} />
-            <Route path="household" element={<HouseholdPage />} />
+            <Route path="diets"       element={<DietsPage       />} />
+            <Route path="household"   element={<HouseholdPage   />} />
             <Route path="*" element={<Navigate to={routes[0].path} replace />} />
           </Route>
         </Route>
