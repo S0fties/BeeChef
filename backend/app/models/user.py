@@ -5,10 +5,15 @@ the class is the table, every ``mapped_column`` is a column,
 and every instance of the class is one row.
 """
 
+from typing import TYPE_CHECKING
+
 from sqlalchemy import Index, String, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
+
+if TYPE_CHECKING:
+    from app.models.diet import UserDiet
 
 
 class User(Base):
@@ -35,6 +40,10 @@ class User(Base):
 
     # Social media handle / username
     user_name: Mapped[str] = mapped_column(String(30), unique=True, index=True)
+
+    diets: Mapped[list["UserDiet"]] = relationship(
+        "UserDiet", back_populates="user", cascade="all, delete-orphan"
+    )
 
     __table_args__ = (
         # Optional: DB-level case-insensitive uniqueness guarantees

@@ -25,6 +25,7 @@ from app.api.routes import (
     receipts,
     recipes,
     shopping,
+    diet,
 )
 from app.core.config import settings
 from app.db.seed import seed_items_catalog
@@ -95,6 +96,7 @@ app.include_router(preferences.router)
 app.include_router(recipes.router)
 app.include_router(shopping.router)
 app.include_router(posts.router)
+app.include_router(diet.router)
 
 
 # FastAPI returns 422 by default; the acceptance criteria want 400 for invalid input.
