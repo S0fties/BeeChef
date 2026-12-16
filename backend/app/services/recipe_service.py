@@ -6,13 +6,14 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, UploadFile, status
 from pydantic import ValidationError
 from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.household_member import HouseholdMember
 from app.models.inventory_entry import InventoryEntry
 from app.models.item import Item, ItemType
@@ -27,6 +28,7 @@ from app.models.recipe import (
     Recipe,
     RecipeConsumption,
     RecipeGeneration,
+    RecipeImage,
     RecipeStatus,
 )
 from app.models.user import User
@@ -41,6 +43,8 @@ from app.schemas.recipe import (
 )
 from app.schemas.recipe_ai import RecipeIngredient, StructuredRecipe
 from app.services import inventory_service
+from app.services.image_moderator import ImageModerationError, ImageModerator
+from app.services.image_validation import sniff_image_type
 from app.services.receipt_service import COUNT_UNITS, _conversion_factor
 from app.services.recipe_generator import (
     SUGGESTION_COUNT,
@@ -106,7 +110,30 @@ def _favorite_meal_ids(db: Session, user_id: int | None, meal_ids: list[UUID]) -
     return set(rows)
 
 
-def _to_recipe_read(recipe: Recipe, is_favorite: bool = False) -> RecipeRead:
+def _recipe_photo_url(recipe_id: UUID, updated_at: datetime | None) -> str:
+    version = int(updated_at.timestamp() * 1000) if updated_at is not None else 0
+    return f"/api/recipes/{recipe_id}/photo?v={version}"
+
+
+def _recipe_image_urls(db: Session, meal_ids: list[UUID]) -> dict[UUID, str]:
+    if not meal_ids:
+        return {}
+    rows = db.execute(
+        select(RecipeImage.recipe_id, RecipeImage.updated_at).where(
+            RecipeImage.recipe_id.in_(meal_ids)
+        )
+    ).all()
+    return {
+        recipe_id: _recipe_photo_url(recipe_id, updated_at)
+        for recipe_id, updated_at in rows
+    }
+
+
+def _to_recipe_read(
+    recipe: Recipe,
+    is_favorite: bool = False,
+    image_url: str | None = None,
+) -> RecipeRead:
     return RecipeRead(
         meal_id=recipe.meal_id,
         user_id=recipe.user_id,
@@ -124,6 +151,7 @@ def _to_recipe_read(recipe: Recipe, is_favorite: bool = False) -> RecipeRead:
         blocks=recipe.blocks,
         is_public=recipe.is_public,
         is_favorite=is_favorite,
+        image_url=image_url,
         status=recipe.status or RecipeStatus.SUGGESTED,
         decided_at=recipe.decided_at,
         created_at=recipe.created_at,
@@ -680,11 +708,15 @@ def list_personal_recipes(
             .order_by(Recipe.created_at.desc())
         ).all()
     )
-    favorite_ids = _favorite_meal_ids(
-        db, current_user.id, [recipe.meal_id for recipe in recipes]
-    )
+    meal_ids = [recipe.meal_id for recipe in recipes]
+    favorite_ids = _favorite_meal_ids(db, current_user.id, meal_ids)
+    image_urls = _recipe_image_urls(db, meal_ids)
     return [
-        _to_recipe_read(recipe, is_favorite=recipe.meal_id in favorite_ids)
+        _to_recipe_read(
+            recipe,
+            is_favorite=recipe.meal_id in favorite_ids,
+            image_url=image_urls.get(recipe.meal_id),
+        )
         for recipe in recipes
     ]
 
@@ -736,12 +768,21 @@ def list_recipes(
     stmt = stmt.order_by(Recipe.decided_at.desc().nulls_last(), Recipe.created_at.desc())
     recipes = list(db.scalars(stmt).all())
 
+    meal_ids = [r.meal_id for r in recipes]
     fav_ids = _favorite_meal_ids(
         db,
         current_user.id if current_user else None,
-        [r.meal_id for r in recipes],
+        meal_ids,
     )
-    return [_to_recipe_read(r, is_favorite=(r.meal_id in fav_ids)) for r in recipes]
+    image_urls = _recipe_image_urls(db, meal_ids)
+    return [
+        _to_recipe_read(
+            r,
+            is_favorite=(r.meal_id in fav_ids),
+            image_url=image_urls.get(r.meal_id),
+        )
+        for r in recipes
+    ]
 
 
 def get_recipe(
@@ -755,7 +796,12 @@ def get_recipe(
         current_user.id if current_user else None,
         [recipe.meal_id],
     )
-    return _to_recipe_read(recipe, is_favorite=(recipe.meal_id in fav_ids))
+    image_urls = _recipe_image_urls(db, [recipe.meal_id])
+    return _to_recipe_read(
+        recipe,
+        is_favorite=(recipe.meal_id in fav_ids),
+        image_url=image_urls.get(recipe.meal_id),
+    )
 
 
 def update_recipe(
@@ -814,7 +860,12 @@ def update_recipe(
     db.commit()
     db.refresh(recipe)
     fav_ids = _favorite_meal_ids(db, current_user.id, [recipe.meal_id])
-    return _to_recipe_read(recipe, is_favorite=(recipe.meal_id in fav_ids))
+    image_urls = _recipe_image_urls(db, [recipe.meal_id])
+    return _to_recipe_read(
+        recipe,
+        is_favorite=(recipe.meal_id in fav_ids),
+        image_url=image_urls.get(recipe.meal_id),
+    )
 
 
 def delete_recipe(db: Session, recipe_id: UUID, current_user: User) -> None:
@@ -883,7 +934,11 @@ def list_favorite_meals(db: Session, current_user: User) -> list[RecipeRead]:
         .order_by(FavoriteMeal.created_at.desc())
     )
     recipes = list(db.scalars(stmt).all())
-    return [_to_recipe_read(r, is_favorite=True) for r in recipes]
+    image_urls = _recipe_image_urls(db, [r.meal_id for r in recipes])
+    return [
+        _to_recipe_read(r, is_favorite=True, image_url=image_urls.get(r.meal_id))
+        for r in recipes
+    ]
 
 
 def add_favorite_meal(
@@ -1090,10 +1145,11 @@ def approve_recipe(db: Session, recipe_id: UUID, current_user: User) -> RecipeDe
     recipe = _lock_recipe(db, recipe_id)  # a parallel approve waits here until we commit
     household_id = _decision_household(db, recipe, current_user)
     is_favorite = recipe.meal_id in _favorite_meal_ids(db, current_user.id, [recipe.meal_id])
+    image_url = _recipe_image_urls(db, [recipe.meal_id]).get(recipe.meal_id)
 
     if recipe.status == RecipeStatus.APPROVED:  # UC review A3 / FR-32: never deduct twice
         return RecipeDecisionResponse(
-            recipe=_to_recipe_read(recipe, is_favorite),
+            recipe=_to_recipe_read(recipe, is_favorite, image_url=image_url),
             already_processed=True,
             deductions=_recorded_deductions(db, recipe),
         )
@@ -1123,7 +1179,7 @@ def approve_recipe(db: Session, recipe_id: UUID, current_user: User) -> RecipeDe
 
     db.refresh(recipe)
     return RecipeDecisionResponse(
-        recipe=_to_recipe_read(recipe, is_favorite),
+        recipe=_to_recipe_read(recipe, is_favorite, image_url=image_url),
         already_processed=False,
         deductions=lines,
         not_chosen_ids=not_chosen_ids,
@@ -1171,4 +1227,153 @@ def reject_recipe(db: Session, recipe_id: UUID, current_user: User) -> RecipeRea
         db.commit()
         db.refresh(recipe)
     is_favorite = recipe.meal_id in _favorite_meal_ids(db, current_user.id, [recipe.meal_id])
-    return _to_recipe_read(recipe, is_favorite)
+    image_url = _recipe_image_urls(db, [recipe.meal_id]).get(recipe.meal_id)
+    return _to_recipe_read(recipe, is_favorite, image_url=image_url)
+
+
+# ---------- Recipe cover photo ----------
+
+_UNSUPPORTED_RECIPE_PHOTO = "Unsupported file type. Upload a JPEG, PNG or WebP photo."
+_UNSUITABLE_RECIPE_PHOTO = (
+    "This photo isn't suitable for BeeChef. Please choose another one."
+)
+_RECIPE_MODERATION_UNAVAILABLE = (
+    "Photos can't be checked right now. Please try again later."
+)
+
+
+def _read_and_validate_recipe_photo(photo: UploadFile) -> tuple[bytes, str]:
+    if photo.content_type not in settings.ALLOWED_IMAGE_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=_UNSUPPORTED_RECIPE_PHOTO,
+        )
+
+    max_bytes = settings.MAX_FILE_SIZE_MB * 1024 * 1024
+    data = photo.file.read(max_bytes + 1)
+    if not data:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The uploaded photo is empty.",
+        )
+    if len(data) > max_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"Photo exceeds the {settings.MAX_FILE_SIZE_MB} MB limit.",
+        )
+
+    mime_type = sniff_image_type(data)
+    if mime_type is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=_UNSUPPORTED_RECIPE_PHOTO,
+        )
+    return data, mime_type
+
+
+def _moderate_recipe_photo(
+    image_data: bytes, mime_type: str, moderator: ImageModerator | None
+) -> None:
+    if moderator is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=_RECIPE_MODERATION_UNAVAILABLE,
+        )
+    try:
+        is_safe = moderator.is_safe(image_data, mime_type)
+    except ImageModerationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=_RECIPE_MODERATION_UNAVAILABLE,
+        ) from exc
+    if not is_safe:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=_UNSUITABLE_RECIPE_PHOTO,
+        )
+
+
+def set_recipe_photo(
+    db: Session,
+    recipe_id: UUID,
+    current_user: User,
+    photo: UploadFile,
+    moderator: ImageModerator | None,
+) -> RecipeRead:
+    """Attach or replace the cover photo of an owned recipe after safety moderation."""
+    recipe = db.get(Recipe, recipe_id)
+    if recipe is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recipe not found")
+    if recipe.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the recipe owner can update this recipe's photo",
+        )
+
+    image_data, mime_type = _read_and_validate_recipe_photo(photo)
+    _moderate_recipe_photo(image_data, mime_type, moderator)
+
+    now = datetime.now(timezone.utc)
+    existing = db.get(RecipeImage, recipe.meal_id)
+    if existing is None:
+        existing = RecipeImage(
+            recipe_id=recipe.meal_id,
+            image_data=image_data,
+            mime_type=mime_type,
+            updated_at=now,
+        )
+        db.add(existing)
+    else:
+        existing.image_data = image_data
+        existing.mime_type = mime_type
+        existing.updated_at = now
+
+    db.commit()
+    db.refresh(existing)
+    fav_ids = _favorite_meal_ids(db, current_user.id, [recipe.meal_id])
+    return _to_recipe_read(
+        recipe,
+        is_favorite=(recipe.meal_id in fav_ids),
+        image_url=_recipe_photo_url(recipe.meal_id, existing.updated_at),
+    )
+
+
+def delete_recipe_photo(
+    db: Session,
+    recipe_id: UUID,
+    current_user: User,
+) -> RecipeRead:
+    """Remove the cover photo from an owned recipe."""
+    recipe = db.get(Recipe, recipe_id)
+    if recipe is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recipe not found")
+    if recipe.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the recipe owner can remove this recipe's photo",
+        )
+
+    existing = db.get(RecipeImage, recipe.meal_id)
+    if existing is not None:
+        db.delete(existing)
+        db.commit()
+
+    fav_ids = _favorite_meal_ids(db, current_user.id, [recipe.meal_id])
+    return _to_recipe_read(
+        recipe,
+        is_favorite=(recipe.meal_id in fav_ids),
+        image_url=None,
+    )
+
+
+def get_recipe_photo(
+    db: Session,
+    recipe_id: UUID,
+    current_user: User | None,
+) -> RecipeImage:
+    """Return the cover photo for any recipe the caller is allowed to view."""
+    recipe = _get_accessible_recipe(db, recipe_id, current_user)
+    image = db.get(RecipeImage, recipe.meal_id)
+    if image is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found")
+    return image

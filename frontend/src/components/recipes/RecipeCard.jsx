@@ -1,14 +1,19 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import {
+  Camera,
   ChefHat,
   ChevronDown,
   ChevronUp,
   Clock,
+  ImagePlus,
+  LoaderCircle,
   Sparkles,
+  Trash2,
   UserRound,
   Users,
   X,
 } from 'lucide-react'
+import { useAuthorizedImages } from '../../hooks/useAuthorizedImages.js'
 import {
   DIFFICULTY_TONES,
   SOURCE_TONES,
@@ -16,6 +21,9 @@ import {
 } from '../../utils/recipeCard.js'
 import RecipeActionBar from './RecipeActionBar.jsx'
 import RecipeDetailsContent from './RecipeDetailsContent.jsx'
+
+const ACCEPTED_PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024
 
 function RecipeCard({
   recipe,
@@ -42,6 +50,10 @@ function RecipeCard({
   onEdit,
   deleting = false,
   onDelete,
+  onUploadPhoto,
+  onDeletePhoto,
+  photoUploading = false,
+  photoError = '',
   actions = [],
   className = '',
 }) {
@@ -52,11 +64,13 @@ function RecipeCard({
   const isExpanded = isControlled ? Boolean(expanded) : uncontrolledExpanded
 
   const [failedCoverUrl, setFailedCoverUrl] = useState(null)
+  const [localPhotoError, setLocalPhotoError] = useState('')
   const [asyncLoading, setAsyncLoading] = useState(false)
   const [asyncError, setAsyncError] = useState('')
   const [loadedRecipePatch, setLoadedRecipePatch] = useState(null)
 
   const triggerRef = useRef(null)
+  const fileInputRef = useRef(null)
   const detailsRegionId = useId()
   const modalTitleId = useId()
 
@@ -64,8 +78,45 @@ function RecipeCard({
     ? { ...(recipe || {}), ...loadedRecipePatch }
     : recipe
   const normalized = normalizeRecipe(mergedRecipe)
+  const needsAuthorizedFetch =
+    typeof normalized.coverUrl === 'string' &&
+    normalized.coverUrl.startsWith('/api/')
+  const authorizedImages = useAuthorizedImages(
+    needsAuthorizedFetch ? [normalized.coverUrl] : [],
+  )
+  const authorizedEntry = needsAuthorizedFetch ? authorizedImages[0] : null
+  const resolvedCoverSrc = needsAuthorizedFetch
+    ? authorizedEntry?.src || null
+    : normalized.coverUrl
   const showCoverImage =
-    Boolean(normalized.coverUrl) && failedCoverUrl !== normalized.coverUrl
+    Boolean(resolvedCoverSrc) && failedCoverUrl !== normalized.coverUrl
+  const canImportPhoto = Boolean(onUploadPhoto)
+  const effectivePhotoError = photoError || localPhotoError
+
+  const handleOpenFilePicker = () => {
+    if (!canImportPhoto || photoUploading) return
+    setLocalPhotoError('')
+    fileInputRef.current?.click()
+  }
+
+  const handleFileChange = (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || !onUploadPhoto) return
+
+    if (file.type && !ACCEPTED_PHOTO_TYPES.has(file.type)) {
+      setLocalPhotoError('Unsupported file type. Upload a JPEG, PNG or WebP photo.')
+      return
+    }
+    if (file.size > MAX_PHOTO_BYTES) {
+      setLocalPhotoError('Photo exceeds the 5 MB limit.')
+      return
+    }
+
+    setLocalPhotoError('')
+    setFailedCoverUrl(null)
+    onUploadPhoto(file, recipe)
+  }
 
   const isModalMode = expandMode === 'modal'
   const effectivePublish = onPublish || onShare
@@ -172,23 +223,71 @@ function RecipeCard({
         }
         className={`overflow-hidden rounded-2xl border border-[#e4e8de] bg-white shadow-2xs transition-shadow duration-150 hover:shadow-sm ${className}`}
       >
-        <button
-          ref={triggerRef}
-          type="button"
-          aria-expanded={isExpanded}
-          aria-controls={!isModalMode ? detailsRegionId : undefined}
-          onClick={handleToggleExpand}
-          className="flex w-full flex-col gap-3.5 p-4 text-left transition-colors hover:bg-[#fbfaf6]/80 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#36583b] sm:flex-row sm:items-stretch"
-        >
-          <div className="h-40 w-full shrink-0 overflow-hidden rounded-xl border border-[#eef1ea] bg-[#f7f9f4] sm:h-28 sm:w-32">
-            {showCoverImage ? (
-              <img
-                src={normalized.coverUrl}
-                alt={normalized.title}
-                onError={() => setFailedCoverUrl(normalized.coverUrl)}
-                className="h-full w-full object-cover"
-                loading="lazy"
+        <div className="flex w-full flex-col gap-3.5 p-4 sm:flex-row sm:items-stretch">
+          <div className="group relative h-40 w-full shrink-0 overflow-hidden rounded-xl border border-[#eef1ea] bg-[#f7f9f4] sm:h-28 sm:w-32">
+            {canImportPhoto && (
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                data-testid="recipe-photo-input"
+                onChange={handleFileChange}
+                className="sr-only"
               />
+            )}
+
+            {showCoverImage ? (
+              <>
+                <img
+                  src={resolvedCoverSrc}
+                  alt={normalized.title}
+                  onError={() => setFailedCoverUrl(normalized.coverUrl)}
+                  className="h-full w-full object-cover"
+                  loading="lazy"
+                />
+                {canImportPhoto && (
+                  <div className="absolute inset-x-1.5 bottom-1.5 flex items-center justify-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                    <button
+                      type="button"
+                      disabled={photoUploading}
+                      aria-label="Change cover photo"
+                      onClick={handleOpenFilePicker}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#253b2d]/85 px-2 py-1 text-[11px] font-semibold text-white backdrop-blur-xs transition-colors hover:bg-[#253b2d] disabled:opacity-60"
+                    >
+                      <Camera className="h-3 w-3" aria-hidden="true" />
+                      <span>Change</span>
+                    </button>
+                    {onDeletePhoto && (
+                      <button
+                        type="button"
+                        disabled={photoUploading}
+                        aria-label="Remove cover photo"
+                        onClick={() => {
+                          setLocalPhotoError('')
+                          onDeletePhoto(recipe)
+                        }}
+                        className="inline-flex items-center justify-center rounded-lg bg-[#b42318]/85 p-1 text-white backdrop-blur-xs transition-colors hover:bg-[#b42318] disabled:opacity-60"
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
+            ) : canImportPhoto ? (
+              <button
+                type="button"
+                disabled={photoUploading}
+                data-testid="recipe-cover-upload-button"
+                aria-label="Add cover photo"
+                onClick={handleOpenFilePicker}
+                className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#f4f7ef] px-2 text-center text-[#36583b] transition-colors hover:bg-[#e8f0e2] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#36583b] disabled:opacity-60"
+              >
+                <ImagePlus className="h-6 w-6" aria-hidden="true" />
+                <span className="text-[11px] font-semibold text-[#36583b]">
+                  Add photo
+                </span>
+              </button>
             ) : (
               <div
                 data-testid="recipe-cover-placeholder"
@@ -200,9 +299,29 @@ function RecipeCard({
                 </span>
               </div>
             )}
+
+            {photoUploading && (
+              <div
+                role="status"
+                aria-label="Uploading photo"
+                className="absolute inset-0 flex items-center justify-center bg-white/75 backdrop-blur-xs"
+              >
+                <LoaderCircle
+                  className="h-5 w-5 animate-spin text-[#36583b]"
+                  aria-hidden="true"
+                />
+              </div>
+            )}
           </div>
 
-          <div className="flex min-w-0 flex-1 flex-col justify-between gap-2.5">
+          <button
+            ref={triggerRef}
+            type="button"
+            aria-expanded={isExpanded}
+            aria-controls={!isModalMode ? detailsRegionId : undefined}
+            onClick={handleToggleExpand}
+            className="flex min-w-0 flex-1 flex-col justify-between gap-2.5 rounded-xl text-left transition-colors hover:bg-[#fbfaf6]/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#36583b]"
+          >
             <div>
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                 <span
@@ -269,8 +388,17 @@ function RecipeCard({
                 <span>{normalized.servings.label}</span>
               </span>
             </div>
+          </button>
+        </div>
+
+        {effectivePhotoError && (
+          <div
+            role="alert"
+            className="mx-4 mb-3 rounded-xl border border-[#f5c2c0] bg-[#fdf2f2] px-3 py-2 text-xs font-medium text-[#b42318]"
+          >
+            {effectivePhotoError}
           </div>
-        </button>
+        )}
 
         {!isModalMode && isExpanded && (
           <div
@@ -377,7 +505,7 @@ function RecipeCard({
               {showCoverImage && (
                 <div className="mb-4 h-48 w-full overflow-hidden rounded-xl border border-[#eef1ea] bg-[#f7f9f4]">
                   <img
-                    src={normalized.coverUrl}
+                    src={resolvedCoverSrc}
                     alt={normalized.title}
                     onError={() => setFailedCoverUrl(normalized.coverUrl)}
                     className="h-full w-full object-cover"
