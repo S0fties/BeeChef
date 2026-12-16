@@ -164,6 +164,14 @@ function ProfilePage() {
             My Houses
           </Link>
 
+          {/* Diet types*/}
+          <Link
+            to="/diets"
+            className="block w-full rounded-lg bg-[#253b2d] px-4 py-2 text-center text-white transition-opacity hover:opacity-90 md:w-80"
+          >
+            Your Diet
+          </Link>
+          
           {/* PREFERENCESSSSSSSSSSSSS*/}
           <Link
             to="/preferences"
