@@ -1,4 +1,4 @@
-import { fetchWithAuth } from './inventory.js'
+import { fetchWithAuth, getStoredToken } from './inventory.js'
 
 const API_ORIGIN = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 const RECIPES_BASE = `${API_ORIGIN}/api/recipes`
@@ -166,5 +166,46 @@ export async function approveRecipe(mealId) {
 export async function rejectRecipe(mealId) {
   return fetchWithAuth(`${RECIPES_BASE}/${mealId}/reject`, {
     method: 'POST',
+  })
+}
+
+export async function uploadRecipePhoto(mealId, file) {
+  const form = new FormData()
+  form.append('file', file)
+
+  const headers = {}
+  const token = getStoredToken()
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
+  }
+
+  const response = await fetch(`${RECIPES_BASE}/${mealId}/photo`, {
+    method: 'PUT',
+    headers,
+    body: form,
+  })
+
+  const data = await response.json().catch(() => null)
+
+  if (!response.ok) {
+    const detail = data?.detail
+    const message =
+      typeof detail === 'string'
+        ? detail
+        : Array.isArray(detail)
+          ? detail.map((d) => d.msg).join(', ')
+          : `Request failed with status ${response.status}`
+    const error = new Error(message)
+    error.status = response.status
+    error.detail = detail
+    throw error
+  }
+
+  return data
+}
+
+export async function deleteRecipePhoto(mealId) {
+  return fetchWithAuth(`${RECIPES_BASE}/${mealId}/photo`, {
+    method: 'DELETE',
   })
 }

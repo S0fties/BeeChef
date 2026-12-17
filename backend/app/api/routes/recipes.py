@@ -3,7 +3,7 @@
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
@@ -22,6 +22,7 @@ from app.schemas.recipe import (
     RecipeUpdate,
 )
 from app.services import recipe_service
+from app.services.image_moderator import ImageModerator, get_image_moderator
 from app.services.recipe_generator import RecipeGenerator, get_recipe_generator
 
 router = APIRouter(prefix="/api/recipes", tags=["recipes"])
@@ -206,3 +207,47 @@ def unfavorite_meal(
 ):
     """Remove a meal from favorite_meals for the current user."""
     recipe_service.remove_favorite_meal(db, meal_id, current_user)
+
+
+@router.put("/{recipe_id}/photo", response_model=RecipeRead)
+def upload_recipe_photo(
+    recipe_id: UUID,
+    file: UploadFile = File(..., description="JPEG, PNG or WebP cover photo"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    moderator: ImageModerator | None = Depends(get_image_moderator),
+):
+    """Upload or replace the cover photo for an owned recipe."""
+    return recipe_service.set_recipe_photo(db, recipe_id, current_user, file, moderator)
+
+
+@router.delete("/{recipe_id}/photo", response_model=RecipeRead)
+def delete_recipe_photo(
+    recipe_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Remove the cover photo from an owned recipe."""
+    return recipe_service.delete_recipe_photo(db, recipe_id, current_user)
+
+
+@router.get(
+    "/{recipe_id}/photo",
+    response_class=Response,
+    responses={200: {"content": {"image/*": {}}}},
+)
+def get_recipe_photo(
+    recipe_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
+):
+    """Return the cover photo of an accessible recipe."""
+    image = recipe_service.get_recipe_photo(db, recipe_id, current_user)
+    return Response(
+        content=image.image_data,
+        media_type=image.mime_type,
+        headers={
+            "Cache-Control": "private, max-age=3600",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

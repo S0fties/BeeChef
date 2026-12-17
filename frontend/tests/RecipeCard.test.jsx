@@ -393,4 +393,94 @@ describe('RecipeCard', () => {
     })
     expect(onLoadDetails).toHaveBeenCalledTimes(2)
   })
+
+  it('lets recipe owners import, replace, and remove a cover photo without toggling card expansion', async () => {
+    const user = userEvent.setup()
+    const onUploadPhoto = vi.fn()
+    const onDeletePhoto = vi.fn()
+
+    const { rerender } = render(
+      <RecipeCard
+        recipe={{ id: 505, title: 'Lentil Soup' }}
+        onUploadPhoto={onUploadPhoto}
+        onDeletePhoto={onDeletePhoto}
+      />,
+    )
+
+    const addButton = screen.getByRole('button', { name: 'Add cover photo' })
+    expect(addButton).toBeInTheDocument()
+    expect(screen.queryByTestId('recipe-cover-placeholder')).not.toBeInTheDocument()
+
+    const fileInput = screen.getByTestId('recipe-photo-input')
+    const validFile = new File(['fake-jpg'], 'soup.jpg', { type: 'image/jpeg' })
+    fireEvent.change(fileInput, { target: { files: [validFile] } })
+
+    expect(onUploadPhoto).toHaveBeenCalledTimes(1)
+    expect(onUploadPhoto).toHaveBeenCalledWith(validFile, expect.objectContaining({ id: 505 }))
+    // Importing a photo must not expand the card
+    expect(screen.getByRole('button', { name: /Lentil Soup/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+
+    // Now render with an uploaded image and verify Change & Remove controls
+    rerender(
+      <RecipeCard
+        recipe={{
+          id: 505,
+          title: 'Lentil Soup',
+          image_url: 'https://example.com/lentil-soup.jpg',
+        }}
+        onUploadPhoto={onUploadPhoto}
+        onDeletePhoto={onDeletePhoto}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: 'Change cover photo' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Remove cover photo' }))
+    expect(onDeletePhoto).toHaveBeenCalledTimes(1)
+  })
+
+  it('validates unsupported file types and oversized files before calling onUploadPhoto', () => {
+    const onUploadPhoto = vi.fn()
+
+    render(
+      <RecipeCard
+        recipe={{ id: 506, title: 'Borek' }}
+        onUploadPhoto={onUploadPhoto}
+      />,
+    )
+
+    const fileInput = screen.getByTestId('recipe-photo-input')
+
+    const badTypeFile = new File(['plain-text'], 'notes.txt', { type: 'text/plain' })
+    fireEvent.change(fileInput, { target: { files: [badTypeFile] } })
+    expect(onUploadPhoto).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Unsupported file type. Upload a JPEG, PNG or WebP photo.',
+    )
+
+    const hugeFile = new File([new Uint8Array(6 * 1024 * 1024)], 'huge.png', {
+      type: 'image/png',
+    })
+    fireEvent.change(fileInput, { target: { files: [hugeFile] } })
+    expect(onUploadPhoto).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Photo exceeds the 5 MB limit.')
+  })
+
+  it('renders upload spinner and server-side photo errors when provided', () => {
+    render(
+      <RecipeCard
+        recipe={{ id: 507, title: 'Menemen' }}
+        onUploadPhoto={vi.fn()}
+        photoUploading={true}
+        photoError="This photo isn't suitable for BeeChef. Please choose another one."
+      />,
+    )
+
+    expect(screen.getByRole('status', { name: 'Uploading photo' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "This photo isn't suitable for BeeChef. Please choose another one.",
+    )
+  })
 })

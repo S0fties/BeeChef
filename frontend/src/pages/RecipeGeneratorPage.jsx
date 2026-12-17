@@ -24,6 +24,7 @@ import {
   approveRecipe,
   createPersonalRecipe,
   deleteRecipe,
+  deleteRecipePhoto,
   fetchFavoriteRecipes,
   fetchPersonalRecipes,
   fetchRecipes,
@@ -31,6 +32,7 @@ import {
   rejectRecipe,
   removeFavoriteMeal,
   updateRecipe,
+  uploadRecipePhoto,
 } from '../api/recipes.js'
 import {
   DeductionSummary,
@@ -131,6 +133,7 @@ function RecipeGeneratorPage() {
   const [listError, setListError] = useState('')
   const [notice, setNotice] = useState(null) // { text, result? } after approve / reject / fork
   const [pendingIds, setPendingIds] = useState(() => new Set())
+  const [photoErrors, setPhotoErrors] = useState({})
   const [editingId, setEditingId] = useState(null) // recipe being edited before cooking
   const [personalFormOpen, setPersonalFormOpen] = useState(false)
   const [personalEditingId, setPersonalEditingId] = useState(null)
@@ -409,6 +412,50 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
       },
       'Could not delete recipe.',
     )
+
+  const handleUploadPhoto = async (recipe, file) => {
+    const id = recipe.meal_id
+    const key = `photo:${id}`
+    setPhotoErrors((prev) => ({ ...prev, [id]: '' }))
+    setPendingIds((prev) => new Set(prev).add(key))
+    try {
+      const updated = await uploadRecipePhoto(id, file)
+      replaceInList(updated)
+    } catch (err) {
+      setPhotoErrors((prev) => ({
+        ...prev,
+        [id]: err?.message || 'Could not upload recipe photo.',
+      }))
+    } finally {
+      setPendingIds((prev) => {
+        const next = new Set(prev)
+        next.delete(key)
+        return next
+      })
+    }
+  }
+
+  const handleDeletePhoto = async (recipe) => {
+    const id = recipe.meal_id
+    const key = `photo:${id}`
+    setPhotoErrors((prev) => ({ ...prev, [id]: '' }))
+    setPendingIds((prev) => new Set(prev).add(key))
+    try {
+      const updated = await deleteRecipePhoto(id)
+      replaceInList(updated)
+    } catch (err) {
+      setPhotoErrors((prev) => ({
+        ...prev,
+        [id]: err?.message || 'Could not remove recipe photo.',
+      }))
+    } finally {
+      setPendingIds((prev) => {
+        const next = new Set(prev)
+        next.delete(key)
+        return next
+      })
+    }
+  }
 
   const noHousehold = householdId === null
 
@@ -817,6 +864,14 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
                           : undefined
                     }
                     onDelete={isOwner ? () => handleDelete(recipe) : undefined}
+                    onUploadPhoto={
+                      isOwner ? (file) => handleUploadPhoto(recipe, file) : undefined
+                    }
+                    onDeletePhoto={
+                      isOwner ? () => handleDeletePhoto(recipe) : undefined
+                    }
+                    photoUploading={pendingIds.has(`photo:${id}`)}
+                    photoError={photoErrors[id] || ''}
                     actions={
                       cooked && (recipe.is_public || isOwner)
                         ? [

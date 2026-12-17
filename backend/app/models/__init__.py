@@ -17,6 +17,7 @@ from app.models.recipe import (
     Recipe,
     RecipeConsumption,
     RecipeGeneration,
+    RecipeImage,
     RecipeStatus,
 )
 from app.models.user import User
@@ -46,6 +47,7 @@ __all__ = [
     "Recipe",
     "RecipeConsumption",
     "RecipeGeneration",
+    "RecipeImage",
     "RecipeStatus",
     "User",
     "UserAllergyItem",

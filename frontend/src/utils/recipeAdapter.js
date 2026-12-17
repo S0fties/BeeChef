@@ -63,6 +63,7 @@ export function toRecipeCardData(recipe) {
   return {
     id: recipe.meal_id,
     title: recipe.title,
+    ...(recipe.image_url ? { image_url: recipe.image_url } : {}),
     is_ai_generated: !isPersonal,
     ...(isPersonal ? { source_type: 'personal', source_label: 'Personal Recipe' } : {}),
     total_time_minutes: recipe.total_prep_minutes,
