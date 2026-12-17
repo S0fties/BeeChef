@@ -1,7 +1,7 @@
 """add shopping manual flag and trip history
 
 Revision ID: acdf300ad9a8
-Revises: 5ba6fd737bb6
+Revises: ebcfc9539ddd
 Create Date: 2026-12-17 15:52:36.668414
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'acdf300ad9a8'
-down_revision: Union[str, Sequence[str], None] = '5ba6fd737bb6'
+down_revision: Union[str, Sequence[str], None] = 'ebcfc9539ddd'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
