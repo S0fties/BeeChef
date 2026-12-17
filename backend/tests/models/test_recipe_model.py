@@ -2,7 +2,7 @@
 
 from sqlalchemy import inspect, text
 
-from app.models.recipe import FavoriteMeal, Recipe
+from app.models.recipe import FavoriteMeal, Recipe, RecipeImage
 from app.models.user import User
 
 
@@ -128,3 +128,37 @@ def test_favorite_meal_persistence_and_cascade(db_session):
     db_session.delete(recipe)
     db_session.commit()
     assert db_session.get(FavoriteMeal, (user.id, recipe.meal_id)) is None
+
+
+def test_recipe_image_can_be_created_read_and_cascades(db_session):
+    user = _create_user(db_session, email="photo@example.com", user_name="photochef")
+    recipe = Recipe(
+        user_id=user.id,
+        title="Menemen",
+        total_prep_minutes=15,
+        tags=["breakfast"],
+        blocks=_sample_blocks(),
+        is_public=False,
+    )
+    db_session.add(recipe)
+    db_session.commit()
+
+    payload = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    image = RecipeImage(
+        recipe_id=recipe.meal_id,
+        image_data=payload,
+        mime_type="image/png",
+    )
+    db_session.add(image)
+    db_session.commit()
+    db_session.refresh(image)
+    assert image.updated_at is not None
+
+    saved = db_session.get(RecipeImage, recipe.meal_id)
+    assert saved is not None
+    assert saved.image_data == payload
+    assert saved.mime_type == "image/png"
+
+    db_session.delete(recipe)
+    db_session.commit()
+    assert db_session.get(RecipeImage, recipe.meal_id) is None
