@@ -365,3 +365,210 @@ def test_invalid_files_are_rejected_before_moderation(client, maya, recipe, mode
 
     assert response.status_code == 400
     assert moderator.checked == []
+
+
+# ---------- editing a post ----------
+
+def edit_post(client, headers, post_id, images=(), remove_image_ids=(), **fields):
+    data = dict(fields)
+    if remove_image_ids:
+        data["remove_image_ids"] = [str(image_id) for image_id in remove_image_ids]
+    files = [("images", image) for image in images] or None
+    return client.patch(f"{POSTS_URL}/{post_id}", data=data or None, files=files, headers=headers)
+
+
+def test_author_can_update_and_clear_caption(client, db_session, maya, recipe):
+    _, headers = maya
+    created = publish(client, headers, recipe.meal_id, description="Original caption").json()
+
+    updated = edit_post(client, headers, created["id"], description="  Updated caption  ")
+    assert updated.status_code == 200
+    assert updated.json()["description"] == "Updated caption"
+
+    # Empty string clears the caption back to null.
+    cleared = edit_post(client, headers, created["id"], description="   ")
+    assert cleared.status_code == 200
+    assert cleared.json()["description"] is None
+
+    db_session.expire_all()
+    assert db_session.get(MealPost, created["id"]).description is None
+
+
+def test_author_can_remove_and_add_photos_with_moderation(
+    client, db_session, maya, recipe, moderator
+):
+    _, headers = maya
+    created = publish(
+        client,
+        headers,
+        recipe.meal_id,
+        description="First take",
+        images=[("one.png", PNG, "image/png"), ("two.jpg", JPEG, "image/jpeg")],
+    ).json()
+    post = db_session.get(MealPost, created["id"])
+    first_id, second_id = [img.id for img in post.images]
+    moderator.checked.clear()
+
+    response = edit_post(
+        client,
+        headers,
+        created["id"],
+        remove_image_ids=[first_id],
+        images=[("three.webp", WEBP, "image/webp")],
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    # Caption was omitted, so it stays unchanged.
+    assert body["description"] == "First take"
+    assert len(body["image_urls"]) == 2
+    assert body["image_urls"][0] == f"{POSTS_URL}/{created['id']}/images/{second_id}"
+    # Only the newly uploaded photo is moderated.
+    assert moderator.checked == [(WEBP, "image/webp")]
+
+    db_session.expire_all()
+    refreshed = db_session.get(MealPost, created["id"])
+    assert [img.position for img in refreshed.images] == [0, 1]
+    assert [img.image_data for img in refreshed.images] == [JPEG, WEBP]
+    assert client.get(f"{POSTS_URL}/{created['id']}/images/{first_id}", headers=headers).status_code == 404
+
+
+def test_edit_enforces_max_photos_after_removals(client, db_session, maya, recipe):
+    _, headers = maya
+    created = publish(
+        client,
+        headers,
+        recipe.meal_id,
+        images=[("a.png", PNG, "image/png"), ("b.jpg", JPEG, "image/jpeg"), ("c.webp", WEBP, "image/webp")],
+    ).json()
+    post = db_session.get(MealPost, created["id"])
+    first_id = post.images[0].id
+
+    # 3 kept + 2 new = 5 > 4 -> rejected
+    too_many = edit_post(
+        client,
+        headers,
+        created["id"],
+        images=[("d.png", PNG, "image/png"), ("e.jpg", JPEG, "image/jpeg")],
+    )
+    assert too_many.status_code == 400
+
+    # 3 - 1 removed + 2 new = 4 -> allowed
+    allowed = edit_post(
+        client,
+        headers,
+        created["id"],
+        remove_image_ids=[first_id],
+        images=[("d.png", PNG, "image/png"), ("e.jpg", JPEG, "image/jpeg")],
+    )
+    assert allowed.status_code == 200
+    assert len(allowed.json()["image_urls"]) == 4
+
+
+def test_edit_rejects_photo_id_not_belonging_to_post(client, db_session, maya, recipe):
+    _, headers = maya
+    first = publish(client, headers, recipe.meal_id, images=[("a.png", PNG, "image/png")]).json()
+    second = publish(client, headers, recipe.meal_id, images=[("b.jpg", JPEG, "image/jpeg")]).json()
+    other_image_id = db_session.get(MealPost, second["id"]).images[0].id
+
+    response = edit_post(client, headers, first["id"], remove_image_ids=[other_image_id])
+
+    assert response.status_code == 400
+    assert count_rows(db_session, MealImage) == 2
+
+
+def test_edit_blocks_unsuitable_photo_without_mutating_post(client, db_session, maya, recipe):
+    _, headers = maya
+    created = publish(
+        client,
+        headers,
+        recipe.meal_id,
+        description="Safe caption",
+        images=[("a.png", PNG, "image/png")],
+    ).json()
+    first_id = db_session.get(MealPost, created["id"]).images[0].id
+
+    use_moderator(FakeModerator(unsafe={UNSAFE}))
+    response = edit_post(
+        client,
+        headers,
+        created["id"],
+        description="Changed caption",
+        remove_image_ids=[first_id],
+        images=[("bad.png", UNSAFE, "image/png")],
+    )
+
+    assert response.status_code == 422
+    db_session.expire_all()
+    post = db_session.get(MealPost, created["id"])
+    assert post.description == "Safe caption"
+    assert [img.id for img in post.images] == [first_id]
+
+
+def test_other_user_cannot_edit_post(client, maya, recipe):
+    _, maya_headers = maya
+    _, omar_headers = register_and_login(client, email="omar@example.com")
+    created = publish(client, maya_headers, recipe.meal_id, description="Mine").json()
+
+    response = edit_post(client, omar_headers, created["id"], description="Hacked")
+
+    assert response.status_code == 403
+
+
+def test_edit_unknown_post_returns_404(client, maya):
+    _, headers = maya
+    response = edit_post(client, headers, 999999, description="Nope")
+    assert response.status_code == 404
+
+
+def test_edit_requires_authentication(client, maya, recipe):
+    _, headers = maya
+    created = publish(client, headers, recipe.meal_id).json()
+
+    response = edit_post(client, {}, created["id"], description="Anon")
+    assert response.status_code == 401
+
+
+# ---------- deleting a post ----------
+
+def test_author_can_delete_post_and_cascades_images(client, db_session, maya, recipe):
+    _, headers = maya
+    created = publish(
+        client,
+        headers,
+        recipe.meal_id,
+        description="Test post",
+        images=[("one.png", PNG, "image/png"), ("two.jpg", JPEG, "image/jpeg")],
+    ).json()
+
+    response = client.delete(f"{POSTS_URL}/{created['id']}", headers=headers)
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert count_rows(db_session, MealPost) == 0
+    assert count_rows(db_session, MealImage) == 0
+
+
+def test_other_user_cannot_delete_post(client, db_session, maya, recipe):
+    _, maya_headers = maya
+    _, omar_headers = register_and_login(client, email="omar@example.com")
+    created = publish(client, maya_headers, recipe.meal_id).json()
+
+    response = client.delete(f"{POSTS_URL}/{created['id']}", headers=omar_headers)
+
+    assert response.status_code == 403
+    assert count_rows(db_session, MealPost) == 1
+
+
+def test_delete_unknown_post_returns_404(client, maya):
+    _, headers = maya
+    response = client.delete(f"{POSTS_URL}/999999", headers=headers)
+    assert response.status_code == 404
+
+
+def test_delete_requires_authentication(client, maya, recipe):
+    _, headers = maya
+    created = publish(client, headers, recipe.meal_id).json()
+
+    response = client.delete(f"{POSTS_URL}/{created['id']}")
+    assert response.status_code == 401

@@ -88,6 +88,16 @@ export function useGlobalFeed() {
     [error, reload],
   )
 
+  const updatePost = useCallback((updatedPost) => {
+    setPosts((current) =>
+      current.map((item) => (item.id === updatedPost.id ? updatedPost : item)),
+    )
+  }, [])
+
+  const removePost = useCallback((postId) => {
+    setPosts((current) => current.filter((item) => item.id !== postId))
+  }, [])
+
   return {
     posts,
     loading,
@@ -98,5 +108,7 @@ export function useGlobalFeed() {
     reload,
     loadMore,
     addPublishedPost,
+    updatePost,
+    removePost,
   }
 }

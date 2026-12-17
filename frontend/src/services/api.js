@@ -60,6 +60,14 @@ function mealPostForm({ recipeId, description, images = [] }) {
   return form;
 }
 
+function mealPostUpdateForm({ description, removeImageIds = [], images = [] }) {
+  const form = new FormData();
+  if (description !== undefined) form.append("description", description ?? "");
+  removeImageIds.forEach((id) => form.append("remove_image_ids", String(id)));
+  images.forEach((image) => form.append("images", image));
+  return form;
+}
+
 function feedQuery({ beforeId, limit } = {}) {
   const params = new URLSearchParams();
   if (beforeId != null) params.set("before_id", beforeId);
@@ -157,5 +165,12 @@ export const api = {
   publishMealPost: (meal)  => request("/api/v1/posts", {
     method: "POST",
     body: mealPostForm(meal),
+  }),
+  updateMealPost: (postId, meal) => request(`/api/v1/posts/${postId}`, {
+    method: "PATCH",
+    body: mealPostUpdateForm(meal),
+  }),
+  deleteMealPost: (postId) => request(`/api/v1/posts/${postId}`, {
+    method: "DELETE",
   }),
 };

@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Plus, UsersRound } from 'lucide-react'
 import AddFriendDialog from '../components/social/AddFriendDialog.jsx'
+import DeleteMealPostDialog from '../components/social/DeleteMealPostDialog.jsx'
+import EditMealPostDialog from '../components/social/EditMealPostDialog.jsx'
 import FriendsPanel from '../components/social/FriendsPanel.jsx'
 import FriendRequestsDialog from '../components/social/FriendRequestsDialog.jsx'
 import GlobalFeed from '../components/social/GlobalFeed.jsx'
 import PublishMealDialog from '../components/social/PublishMealDialog.jsx'
+import { useAuth } from '../context/AuthContext'
 import { useGlobalFeed } from '../hooks/useGlobalFeed'
 import { api } from '../services/api'
 
 const PUBLISHED_MESSAGE = 'Your meal was published.'
+const UPDATED_MESSAGE = 'Your post was updated.'
+const DELETED_MESSAGE = 'Your post was deleted.'
+const DELETE_POST_ERROR = 'Could not delete the post. Please try again.'
 const PUBLISHED_MESSAGE_MS = 4000
 
 const feeds = [
@@ -17,10 +23,16 @@ const feeds = [
 ]
 
 function SocialPage() {
+  const auth = useAuth()
+  const currentUserId = auth?.user?.id ?? null
   const [activeFeed, setActiveFeed] = useState('global')
   const globalFeed = useGlobalFeed()
-  const { addPublishedPost } = globalFeed
+  const { addPublishedPost, updatePost, removePost } = globalFeed
   const [isPublishOpen, setIsPublishOpen] = useState(false)
+  const [editingPost, setEditingPost] = useState(null)
+  const [deletingPost, setDeletingPost] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
   const [publishedMessage, setPublishedMessage] = useState('')
   const [isFriendsListOpen, setIsFriendsListOpen] = useState(false)
   const [isAddFriendOpen, setIsAddFriendOpen] = useState(false)
@@ -134,6 +146,43 @@ function SocialPage() {
     },
     [addPublishedPost],
   )
+
+  const closeEdit = useCallback(() => setEditingPost(null), [])
+
+  const handleUpdated = useCallback(
+    (post) => {
+      setEditingPost(null)
+      updatePost(post)
+      setPublishedMessage(UPDATED_MESSAGE)
+    },
+    [updatePost],
+  )
+
+  const openDelete = useCallback((post) => {
+    setDeleteError('')
+    setDeletingPost(post)
+  }, [])
+
+  const closeDelete = useCallback(() => {
+    setDeleteError('')
+    setDeletingPost(null)
+  }, [])
+
+  const handleConfirmDelete = async () => {
+    if (!deletingPost || deleting) return
+    setDeleteError('')
+    setDeleting(true)
+    try {
+      await api.deleteMealPost(deletingPost.id)
+      removePost(deletingPost.id)
+      setDeletingPost(null)
+      setPublishedMessage(DELETED_MESSAGE)
+    } catch (requestError) {
+      setDeleteError(requestError?.message || DELETE_POST_ERROR)
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   const resetAddFriend = () => {
     setIsAddFriendOpen(false)
@@ -369,8 +418,11 @@ function SocialPage() {
               hasMore={globalFeed.hasMore}
               loadingMore={globalFeed.loadingMore}
               loadMoreError={globalFeed.loadMoreError}
+              currentUserId={currentUserId}
               onRetry={globalFeed.reload}
               onLoadMore={globalFeed.loadMore}
+              onEditPost={setEditingPost}
+              onDeletePost={openDelete}
             />
           </>
         )}
@@ -378,6 +430,24 @@ function SocialPage() {
 
       {isPublishOpen && (
         <PublishMealDialog onClose={closePublish} onPublished={handlePublished} />
+      )}
+
+      {editingPost && (
+        <EditMealPostDialog
+          post={editingPost}
+          onClose={closeEdit}
+          onUpdated={handleUpdated}
+        />
+      )}
+
+      {deletingPost && (
+        <DeleteMealPostDialog
+          post={deletingPost}
+          deleting={deleting}
+          error={deleteError}
+          onCancel={closeDelete}
+          onConfirm={handleConfirmDelete}
+        />
       )}
 
       {isFriendsListOpen && (
