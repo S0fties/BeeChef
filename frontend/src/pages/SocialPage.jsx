@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Plus, UsersRound } from 'lucide-react'
 import AddFriendDialog from '../components/social/AddFriendDialog.jsx'
 import FriendsPanel from '../components/social/FriendsPanel.jsx'
@@ -16,13 +17,14 @@ const feeds = [
   { id: 'friends', label: 'Friends' },
 ]
 
-function SocialPage() {
+function SocialPage({ initialFriendsOpen = false }) {
+  const navigate = useNavigate()
   const [activeFeed, setActiveFeed] = useState('global')
   const globalFeed = useGlobalFeed()
   const { addPublishedPost } = globalFeed
   const [isPublishOpen, setIsPublishOpen] = useState(false)
   const [publishedMessage, setPublishedMessage] = useState('')
-  const [isFriendsListOpen, setIsFriendsListOpen] = useState(false)
+  const [isFriendsListOpen, setIsFriendsListOpen] = useState(initialFriendsOpen)
   const [isAddFriendOpen, setIsAddFriendOpen] = useState(false)
   const [isRequestsOpen, setIsRequestsOpen] = useState(false)
   const [username, setUsername] = useState('')
@@ -38,7 +40,7 @@ function SocialPage() {
   const [cancellingRequestId, setCancellingRequestId] = useState(null)
   const [activeRequestsTab, setActiveRequestsTab] = useState('received')
   const [requestsLoading, setRequestsLoading] = useState(true)
-  const [friendsLoading, setFriendsLoading] = useState(false)
+  const [friendsLoading, setFriendsLoading] = useState(initialFriendsOpen)
   const [hasSearched, setHasSearched] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -103,6 +105,10 @@ function SocialPage() {
 
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
+        if (initialFriendsOpen && isFriendsListOpen && !isAddFriendOpen && !isRequestsOpen) {
+          navigate(-1)
+          return
+        }
         setIsFriendsListOpen(false)
         setIsAddFriendOpen(false)
         setIsRequestsOpen(false)
@@ -111,7 +117,7 @@ function SocialPage() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isFriendsListOpen, isAddFriendOpen, isRequestsOpen])
+  }, [initialFriendsOpen, isFriendsListOpen, isAddFriendOpen, isRequestsOpen, navigate])
 
   useEffect(() => {
     if (!publishedMessage) return undefined
@@ -387,7 +393,7 @@ function SocialPage() {
           error={friendsError}
           requestCount={receivedRequests.length}
           removingFriendId={removingFriendId}
-          onClose={() => setIsFriendsListOpen(false)}
+          onClose={() => (initialFriendsOpen ? navigate(-1) : setIsFriendsListOpen(false))}
           onOpenRequests={openRequests}
           onOpenAddFriend={() => setIsAddFriendOpen(true)}
           onRemoveFriend={handleRemoveFriend}

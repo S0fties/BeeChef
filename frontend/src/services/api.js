@@ -72,6 +72,7 @@ export const api = {
   register: (body)       => request("/api/v1/auth/register", { method: "POST", body, auth: false }),
   login: (body)          => request("/api/v1/auth/login", { method: "POST", body, auth: false }),
   changePassword: (body) => request("/api/v1/auth/change-password", { method: "POST", body }),
+  changeUsername: (body) => request("/api/v1/auth/change-username", { method: "POST", body }),
   me: ()                 => request("/api/v1/auth/me"),
   searchUsers: (username) => request(`/api/v1/friends/search?${new URLSearchParams({ username })}`),
   listFriends: ()         => request("/api/v1/friends"),

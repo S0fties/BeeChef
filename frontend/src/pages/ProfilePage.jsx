@@ -1,195 +1,264 @@
-import { useState } from "react"
-import { useAuth } from "../context/AuthContext"
-import { Link } from "react-router-dom"
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  Camera,
+  ChevronRight,
+  Heart,
+  Home,
+  Leaf,
+  LoaderCircle,
+  Settings as SettingsIcon,
+} from 'lucide-react'
+import { add_photo, get_my_photo } from '../api/user_pp.js'
+import { useAuth } from '../context/AuthContext'
+import { api } from '../services/api'
 
-function ProfilePage() {
-  const { user, logout, changePassword } = useAuth()
+const SETTINGS_LINKS = [
+  { label: 'Your Houses', to: '/household', icon: Home },
+  { label: 'Your Diet', to: '/diets', icon: Leaf },
+  { label: 'Food Preferences', to: '/preferences', icon: Heart },
+  { label: 'Account Settings', to: '/settings', icon: SettingsIcon },
+]
 
-  const [isOpen, setIsOpen] = useState(false)
-  const [currentPassword, setCurrentPassword] = useState("")
-  const [newPassword, setNewPassword] = useState("")
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState("")
-  const [success, setSuccess] = useState(false)
+function Profile({
+  user,
+  photoUrl,
+  uploadingPhoto,
+  photoError,
+  onPhotoUpload,
+  counts,
+  countsLoading,
+}) {
+  const fileInputRef = useRef(null)
+  const fullName = [user?.name, user?.surname].filter(Boolean).join(' ')
+  const initial = (user?.name || user?.user_name || 'U').charAt(0).toUpperCase()
 
-  const handlePasswordSubmit = async (e) => {
-    e.preventDefault()
-    setError("")
-    setSuccess(false)
-    setLoading(true)
+  const stats = [
+    { label: 'Friends', count: counts.friends, to: '/friends' },
+    { label: 'Shares', count: counts.shares, to: '/social' },
+    { label: 'Houses', count: counts.houses, to: '/household' },
+  ]
 
-    try {
-      await changePassword({
-        email: user?.email,
-        current_password: currentPassword,
-        new_password: newPassword,
-      })
-
-      setSuccess(true)
-      setCurrentPassword("")
-      setNewPassword("")
-      setTimeout(() => {
-        setIsOpen(false)
-        setSuccess(false)
-      }, 1500)
-    } catch (err) {
-      setError(err?.message || "Failed to update password. Please try again.")
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleCancel = () => {
-    setIsOpen(false)
-    setError("")
-    setSuccess(false)
-    setCurrentPassword("")
-    setNewPassword("")
+  const handleFileChange = (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (file) onPhotoUpload(file)
   }
 
   return (
-    <section className="w-full">
-      <h1 className="m-0 text-[clamp(32px,5vw,48px)] font-bold tracking-[-1.5px] text-[#253b2d]">
+    <div className="rounded-2xl border border-[#e9e9df] bg-white p-4 shadow-xs sm:p-6">
+      <div className="flex items-center gap-4 sm:gap-6">
+        {/* Left side: profile picture */}
+        <div className="relative shrink-0">
+          <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full border-2 border-[#e9e9df] bg-[#edf2e8] text-2xl font-bold text-[#36583b] sm:h-24 sm:w-24 sm:text-3xl">
+            {photoUrl ? (
+              <img
+                src={photoUrl}
+                alt={fullName ? `${fullName}'s profile` : 'Profile picture'}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <span aria-hidden="true">{initial}</span>
+            )}
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleFileChange}
+            className="hidden"
+            aria-label="Upload profile picture"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploadingPhoto}
+            aria-label="Change profile picture"
+            className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-[#36583b] text-white shadow-sm transition hover:bg-[#29472f] disabled:opacity-60"
+          >
+            {uploadingPhoto ? (
+              <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Camera className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+
+        {/* Right side: identity + clickable counts */}
+        <div className="min-w-0 flex-1">
+          <div className="mb-2">
+            <p className="m-0 truncate text-base font-bold text-[#253b2d] sm:text-lg">
+              {fullName || user?.user_name || 'BeeChef User'}
+            </p>
+            {user?.user_name && (
+              <p className="m-0 truncate text-xs text-[#7a8075] sm:text-sm">
+                @{user.user_name}
+              </p>
+            )}
+          </div>
+
+          <nav aria-label="Profile statistics" className="grid grid-cols-3 gap-1.5 sm:gap-2">
+            {stats.map((stat) => (
+              <Link
+                key={stat.label}
+                to={stat.to}
+                className="flex min-h-[48px] flex-col items-center justify-center rounded-xl bg-[#fbfaf6] px-1.5 py-2 text-center transition hover:bg-[#edf2e8] active:bg-[#e1ead8]"
+              >
+                <span className="text-base font-bold leading-tight text-[#253b2d] sm:text-lg">
+                  {countsLoading ? '—' : stat.count}
+                </span>
+                <span className="mt-0.5 text-[11px] font-medium text-[#536453] sm:text-xs">
+                  {stat.label}
+                </span>
+              </Link>
+            ))}
+          </nav>
+        </div>
+      </div>
+
+      {photoError && (
+        <p role="alert" className="m-0 mt-3 text-xs text-[#a33d2c]">
+          {photoError}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function Settings() {
+  return (
+    <nav
+      aria-label="Profile settings"
+      className="overflow-hidden rounded-2xl border border-[#e9e9df] bg-white shadow-xs divide-y divide-[#eeece4]"
+    >
+      {SETTINGS_LINKS.map((item) => {
+        const Icon = item.icon
+        return (
+          <Link
+            key={item.to}
+            to={item.to}
+            className="flex min-h-[58px] items-center justify-between gap-3 px-4 py-3.5 text-[#253b2d] transition hover:bg-[#f7f8f4] active:bg-[#edf2e8] sm:px-5"
+          >
+            <span className="flex items-center gap-3.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#edf2e8] text-[#36583b]">
+                <Icon className="h-4.5 w-4.5" aria-hidden="true" strokeWidth={1.9} />
+              </span>
+              <span className="text-sm font-semibold sm:text-base">{item.label}</span>
+            </span>
+            <ChevronRight className="h-5 w-5 shrink-0 text-[#81867c]" aria-hidden="true" />
+          </Link>
+        )
+      })}
+    </nav>
+  )
+}
+
+function ProfilePage() {
+  const { user } = useAuth()
+  const [photoUrl, setPhotoUrl] = useState(null)
+  const [uploadingPhoto, setUploadingPhoto] = useState(false)
+  const [photoError, setPhotoError] = useState('')
+  const [counts, setCounts] = useState({ friends: 0, shares: 0, houses: 0 })
+  const [countsLoading, setCountsLoading] = useState(true)
+
+  useEffect(() => {
+    let active = true
+    let objectUrl = null
+
+    get_my_photo()
+      .then((blob) => {
+        if (!active || !blob || blob.size === 0) return
+        objectUrl = URL.createObjectURL(blob)
+        setPhotoUrl(objectUrl)
+      })
+      .catch(() => {
+        // User may not have uploaded a profile picture yet.
+      })
+
+    return () => {
+      active = false
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+
+    Promise.allSettled([
+      api.listFriends(),
+      api.listMealPosts({ limit: 100 }),
+      api.listHouseholds(),
+    ]).then(([friendsRes, postsRes, housesRes]) => {
+      if (!active) return
+
+      const friendsCount =
+        friendsRes.status === 'fulfilled' && Array.isArray(friendsRes.value)
+          ? friendsRes.value.length
+          : 0
+
+      const housesCount =
+        housesRes.status === 'fulfilled' && Array.isArray(housesRes.value)
+          ? housesRes.value.length
+          : 0
+
+      let sharesCount = 0
+      if (postsRes.status === 'fulfilled' && Array.isArray(postsRes.value?.items)) {
+        sharesCount = postsRes.value.items.filter(
+          (post) =>
+            (user?.id != null && post.author?.id === user.id) ||
+            (user?.user_name && post.author?.user_name === user.user_name),
+        ).length
+      }
+
+      setCounts({
+        friends: friendsCount,
+        shares: sharesCount,
+        houses: housesCount,
+      })
+      setCountsLoading(false)
+    })
+
+    return () => {
+      active = false
+    }
+  }, [user?.id, user?.user_name])
+
+  const handlePhotoUpload = async (file) => {
+    setPhotoError('')
+    setUploadingPhoto(true)
+    try {
+      await add_photo(file)
+      const blob = await get_my_photo()
+      if (blob && blob.size > 0) {
+        setPhotoUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev)
+          return URL.createObjectURL(blob)
+        })
+      }
+    } catch (err) {
+      setPhotoError(err?.message || 'Could not update profile picture.')
+    } finally {
+      setUploadingPhoto(false)
+    }
+  }
+
+  return (
+    <section className="mx-auto w-full max-w-xl space-y-5">
+      <h1 className="m-0 text-[clamp(28px,5vw,40px)] font-bold tracking-[-1.2px] text-[#253b2d]">
         Profile
       </h1>
 
-      {/* Main Container: details on left, actions on right */}
-      <div className="mt-6 flex flex-col justify-between gap-8 md:flex-row md:items-start">
-        {/* Left Side: User Info */}
-        <dl className="grid gap-4 text-[#253b2d]">
-          <div>
-            <dt className="text-sm opacity-70">Full name</dt>
-            <dd className="m-0 text-lg font-medium">
-              {user?.name + " " + user?.surname}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-sm opacity-70">User name</dt>
-            <dd className="m-0 text-lg font-medium">{user?.user_name}</dd>
-          </div>
-          <div>
-            <dt className="text-sm opacity-70">Email</dt>
-            <dd className="m-0 text-lg font-medium">{user?.email}</dd>
-          </div>
-        </dl>
+      <Profile
+        user={user}
+        photoUrl={photoUrl}
+        uploadingPhoto={uploadingPhoto}
+        photoError={photoError}
+        onPhotoUpload={handlePhotoUpload}
+        counts={counts}
+        countsLoading={countsLoading}
+      />
 
-        {/* Right Side: Action Controls */}
-        <div className="flex w-full flex-col items-end gap-4 md:w-auto">
-          {/* Morphing Container */}
-          <div
-            className={`w-full overflow-hidden rounded-lg transition-all duration-300 ease-in-out md:w-80 ${
-              isOpen
-                ? "max-h-[450px] border border-gray-200 bg-white p-5 shadow-sm"
-                : "max-h-[44px] border-transparent bg-[#253b2d] p-0"
-            }`}
-          >
-            {!isOpen ? (
-              /* Button state */
-              <button
-                type="button"
-                onClick={() => setIsOpen(true)}
-                className="h-full w-full px-4 py-2 text-center font-medium text-white transition-opacity hover:opacity-90"
-              >
-                Change Password
-              </button>
-            ) : (
-              /* Form state (morphed) */
-              <form
-                onSubmit={handlePasswordSubmit}
-                className="flex flex-col gap-3 transition-opacity duration-300 ease-in"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[#253b2d]">
-                    Change Password
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleCancel}
-                    className="text-xs text-gray-500 hover:text-gray-800"
-                  >
-                    Cancel
-                  </button>
-                </div>
-
-                {error && <p className="text-sm text-red-600">{error}</p>}
-                {success && (
-                  <p className="text-sm text-green-600">
-                    Password updated successfully!
-                  </p>
-                )}
-
-                <div>
-                  <label className="block text-sm font-medium text-[#253b2d]">
-                    Current Password
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#253b2d] focus:outline-none"
-                    placeholder="••••••••"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-[#253b2d]">
-                    New Password
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#253b2d] focus:outline-none"
-                    placeholder="••••••••"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="mt-1 rounded-lg bg-[#253b2d] px-4 py-2 text-sm text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-                >
-                  {loading ? "Updating..." : "Update Password"}
-                </button>
-              </form>
-            )}
-          </div>
-          
-          <Link
-            to="/household"
-            className="block w-full rounded-lg bg-[#253b2d] px-4 py-2 text-center text-white transition-opacity hover:opacity-90 md:w-80"
-          >
-            My Houses
-          </Link>
-
-          {/* Diet types*/}
-          <Link
-            to="/diets"
-            className="block w-full rounded-lg bg-[#253b2d] px-4 py-2 text-center text-white transition-opacity hover:opacity-90 md:w-80"
-          >
-            Your Diet
-          </Link>
-          
-          {/* PREFERENCESSSSSSSSSSSSS*/}
-          <Link
-            to="/preferences"
-            className="block w-full rounded-lg bg-[#253b2d] px-4 py-2 text-center text-white transition-opacity hover:opacity-90 md:w-80"
-          >
-            Food Preferences
-          </Link>
-
-          {/* Log out Button */}
-          <button
-            type="button"
-            onClick={logout}
-            className="w-full rounded-lg bg-[#253b2d] px-4 py-2 text-center text-white transition-opacity hover:opacity-90 md:w-80"
-          >
-            Log out
-          </button>
-        </div>
-      </div>
+      <Settings />
     </section>
   )
 }

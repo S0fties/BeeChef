@@ -14,6 +14,7 @@ import ProfilePage from './pages/ProfilePage.jsx'
 import PreferencesPage from './pages/PreferencesPage.jsx'
 import DietsPage from './pages/DietsPage.jsx'
 import HouseholdPage from './pages/HouseholdPage.jsx'
+import SettingsPage from './pages/SettingsPage.jsx'
 
 // `household: true` marks the pages that show the household bar.
 const routes = [
@@ -53,6 +54,8 @@ function App() {
             <Route path="preferences" element={<PreferencesPage />} />
             <Route path="diets"       element={<DietsPage       />} />
             <Route path="household"   element={<HouseholdPage   />} />
+            <Route path="settings"    element={<SettingsPage    />} />
+            <Route path="friends"     element={<SocialPage initialFriendsOpen />} />
             <Route path="*" element={<Navigate to={routes[0].path} replace />} />
           </Route>
         </Route>
