@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { Plus, UsersRound } from 'lucide-react'
 import AddFriendDialog from '../components/social/AddFriendDialog.jsx'
 import FriendsPanel from '../components/social/FriendsPanel.jsx'
@@ -17,8 +16,7 @@ const feeds = [
   { id: 'friends', label: 'Friends' },
 ]
 
-function SocialPage({ initialFriendsOpen = false }) {
-  const navigate = useNavigate()
+function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
   const [activeFeed, setActiveFeed] = useState('global')
   const globalFeed = useGlobalFeed()
   const { addPublishedPost } = globalFeed
@@ -105,8 +103,8 @@ function SocialPage({ initialFriendsOpen = false }) {
 
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
-        if (initialFriendsOpen && isFriendsListOpen && !isAddFriendOpen && !isRequestsOpen) {
-          navigate(-1)
+        if (initialFriendsOpen && isFriendsListOpen && !isAddFriendOpen && !isRequestsOpen && onCloseFriends) {
+          onCloseFriends()
           return
         }
         setIsFriendsListOpen(false)
@@ -117,7 +115,7 @@ function SocialPage({ initialFriendsOpen = false }) {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [initialFriendsOpen, isFriendsListOpen, isAddFriendOpen, isRequestsOpen, navigate])
+  }, [initialFriendsOpen, isFriendsListOpen, isAddFriendOpen, isRequestsOpen, onCloseFriends])
 
   useEffect(() => {
     if (!publishedMessage) return undefined
@@ -393,7 +391,7 @@ function SocialPage({ initialFriendsOpen = false }) {
           error={friendsError}
           requestCount={receivedRequests.length}
           removingFriendId={removingFriendId}
-          onClose={() => (initialFriendsOpen ? navigate(-1) : setIsFriendsListOpen(false))}
+          onClose={() => (onCloseFriends ? onCloseFriends() : setIsFriendsListOpen(false))}
           onOpenRequests={openRequests}
           onOpenAddFriend={() => setIsAddFriendOpen(true)}
           onRemoveFriend={handleRemoveFriend}

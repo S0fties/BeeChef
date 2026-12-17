@@ -185,9 +185,11 @@ function ProfilePage() {
     let active = true
 
     Promise.allSettled([
-      api.listFriends(),
-      api.listMealPosts({ limit: 100 }),
-      api.listHouseholds(),
+      typeof api.listFriends === 'function' ? api.listFriends() : Promise.resolve([]),
+      typeof api.listMealPosts === 'function'
+        ? api.listMealPosts({ limit: 100 })
+        : Promise.resolve({ items: [] }),
+      typeof api.listHouseholds === 'function' ? api.listHouseholds() : Promise.resolve([]),
     ]).then(([friendsRes, postsRes, housesRes]) => {
       if (!active) return
 

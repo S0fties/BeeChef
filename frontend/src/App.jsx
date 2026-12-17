@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { Package, ShoppingBasket, Sparkles, UserRound, Users } from 'lucide-react'
 import PageWrapper from './components/layout/PageWrapper.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
@@ -28,6 +28,11 @@ const routes = [
 const householdRoutes = routes.filter((route) => route.household)
 const plainRoutes = routes.filter((route) => !route.household)
 
+function FriendsRoute() {
+  const navigate = useNavigate()
+  return <SocialPage initialFriendsOpen onCloseFriends={() => navigate(-1)} />
+}
+
 function App() {
   return (
     <>
@@ -55,7 +60,7 @@ function App() {
             <Route path="diets"       element={<DietsPage       />} />
             <Route path="household"   element={<HouseholdPage   />} />
             <Route path="settings"    element={<SettingsPage    />} />
-            <Route path="friends"     element={<SocialPage initialFriendsOpen />} />
+            <Route path="friends"     element={<FriendsRoute    />} />
             <Route path="*" element={<Navigate to={routes[0].path} replace />} />
           </Route>
         </Route>

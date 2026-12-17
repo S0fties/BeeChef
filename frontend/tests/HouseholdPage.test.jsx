@@ -438,7 +438,7 @@ describe('House routing', () => {
     const user = userEvent.setup()
     renderApp('/profile')
 
-    await user.click(await screen.findByRole('link', { name: 'My Houses' }))
+    await user.click(await screen.findByRole('link', { name: 'Your Houses' }))
 
     expect(
       await screen.findByRole('heading', { level: 1, name: 'My Houses' }),

@@ -268,12 +268,13 @@ describe('App authentication', () => {
     expect(api.login).not.toHaveBeenCalled()
   })
 
-  it('shows the user details on the profile page and logs out', async () => {
+  it('shows the user details on the account settings page and logs out', async () => {
     const user = userEvent.setup()
     renderApp('/profile')
 
     expect(await screen.findByText('Bee Chef')).toBeInTheDocument()
-    expect(screen.getByText('chef@example.com')).toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'Account Settings' }))
+    expect(await screen.findByText('chef@example.com')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Log out' }))
 
