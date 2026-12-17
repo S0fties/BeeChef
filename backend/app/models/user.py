@@ -14,6 +14,7 @@ from app.db.session import Base
 
 if TYPE_CHECKING:
     from app.models.diet import UserDiet
+    from app.models.user_pp import UserPP
 
 
 class User(Base):
@@ -43,6 +44,13 @@ class User(Base):
 
     diets: Mapped[list["UserDiet"]] = relationship(
         "UserDiet", back_populates="user", cascade="all, delete-orphan"
+    )
+    profile_photo: Mapped["UserPP | None"] = relationship(
+        "UserPP",
+        back_populates="user",
+        uselist=False,
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
 
     __table_args__ = (
