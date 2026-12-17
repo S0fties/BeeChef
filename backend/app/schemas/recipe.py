@@ -137,6 +137,7 @@ class RecipeRead(BaseModel):
     blocks: list[RecipeBlock]
     is_public: bool
     is_favorite: bool = False
+    image_url: str | None = None
     status: RecipeStatus = RecipeStatus.SUGGESTED
     decided_at: datetime | None = None
     created_at: datetime
