@@ -8,8 +8,11 @@ function GlobalFeed({
   hasMore,
   loadingMore,
   loadMoreError,
+  currentUserId = null,
   onRetry,
   onLoadMore,
+  onEditPost,
+  onDeletePost,
 }) {
   if (loading) {
     return (
@@ -57,7 +60,13 @@ function GlobalFeed({
     <div className="pb-6">
       <p className="m-0 pt-4 text-xs font-medium text-[#81867c]">Latest posts</p>
       {posts.map((post) => (
-        <MealPostCard key={post.id} post={post} />
+        <MealPostCard
+          key={post.id}
+          post={post}
+          isOwn={currentUserId != null && post.author.id === currentUserId}
+          onEdit={onEditPost}
+          onDelete={onDeletePost}
+        />
       ))}
 
       {loadMoreError && (

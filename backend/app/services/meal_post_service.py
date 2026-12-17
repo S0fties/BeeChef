@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 _UNSUPPORTED_PHOTO = "Unsupported file type. Upload a JPEG, PNG or WebP photo."
 _PUBLISH_FAILED = "Could not publish the meal. Please try again."
+_UPDATE_FAILED = "Could not update the post. Please try again."
+_DELETE_FAILED = "Could not delete the post. Please try again."
 _UNSUITABLE_PHOTO = "One of the photos isn't suitable for BeeChef. Please choose another one."
 _MODERATION_UNAVAILABLE = (
     "Photos can't be checked right now. Try again later or share without photos."
@@ -205,3 +207,103 @@ def get_image_or_404(db: Session, post_id: int, image_id: int) -> MealImage:
     if image is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Image not found")
     return image
+
+
+def _get_owned_post(db: Session, post_id: int, current_user: User, action: str) -> MealPost:
+    post = db.get(MealPost, post_id)
+    if post is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Post not found")
+    if post.author_user_id != current_user.id:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"You can only {action} your own posts.",
+        )
+    return post
+
+
+def update_meal_post(
+    db: Session,
+    current_user: User,
+    post_id: int,
+    description: str | None,
+    remove_image_ids: list[int],
+    new_photos: list[UploadFile],
+    moderator: ImageModerator | None,
+) -> MealPostRead:
+    """Update a post's caption and/or photos (author only).
+
+    Cheap checks (ownership, photo IDs, total count, file validation) run before
+    moderation, and changes are committed in one transaction.
+    """
+    post = _get_owned_post(db, post_id, current_user, "edit")
+    existing_images = list(
+        db.scalars(
+            select(MealImage)
+            .where(MealImage.post_id == post.id)
+            .order_by(MealImage.position)
+        ).all()
+    )
+    existing_by_id = {image.id: image for image in existing_images}
+    remove_ids = set(remove_image_ids)
+    if not remove_ids.issubset(existing_by_id):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "One or more photos do not belong to this post.",
+        )
+
+    kept_images = [image for image in existing_images if image.id not in remove_ids]
+    if len(kept_images) + len(new_photos) > settings.MAX_POST_IMAGES:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"You can add up to {settings.MAX_POST_IMAGES} photos.",
+        )
+
+    added_images = [
+        _read_photo(photo, position=len(kept_images) + offset)
+        for offset, photo in enumerate(new_photos)
+    ]
+    _moderate(added_images, moderator)
+
+    if description is not None:
+        post.description = description or None
+
+    try:
+        for image_id in remove_ids:
+            db.delete(existing_by_id[image_id])
+        if remove_ids:
+            db.flush()
+
+        for new_position, image in enumerate(kept_images):
+            if image.position != new_position:
+                image.position = new_position
+        if kept_images:
+            db.flush()
+
+        for image in added_images:
+            image.post_id = post.id
+            db.add(image)
+
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Updating meal post %s failed", post_id)
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, _UPDATE_FAILED)
+
+    db.refresh(post)
+    recipe = db.get(Recipe, post.recipe_id)
+    final_image_ids = [image.id for image in kept_images] + [
+        image.id for image in added_images
+    ]
+    return to_read(post, current_user, recipe, final_image_ids)
+
+
+def delete_meal_post(db: Session, current_user: User, post_id: int) -> None:
+    """Delete a post and its photos (author only)."""
+    post = _get_owned_post(db, post_id, current_user, "delete")
+    db.delete(post)
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("Deleting meal post %s failed", post_id)
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, _DELETE_FAILED)

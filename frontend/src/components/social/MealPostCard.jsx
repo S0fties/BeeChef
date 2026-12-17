@@ -1,10 +1,11 @@
+import { Pencil, Trash2 } from 'lucide-react'
 import { RecipeCard } from '../recipes'
 import PhotoCarousel from './PhotoCarousel.jsx'
 import { useAuthorizedImages } from '../../hooks/useAuthorizedImages'
 import { toSharedRecipeCardData } from '../../utils/sharedRecipeCard'
 import { formatTimeAgo } from '../../utils/timeAgo'
 
-function MealPostCard({ post }) {
+function MealPostCard({ post, isOwn = false, onEdit, onDelete }) {
   const { author, recipe } = post
   const fullName = [author.name, author.surname].filter(Boolean).join(' ')
   const initial = (author.name || author.user_name).charAt(0).toUpperCase()
@@ -32,6 +33,32 @@ function MealPostCard({ post }) {
         >
           {formatTimeAgo(post.created_at)}
         </time>
+        {isOwn && (onEdit || onDelete) && (
+          <div className="flex shrink-0 items-center gap-1">
+            {onEdit && (
+              <button
+                type="button"
+                onClick={() => onEdit(post)}
+                aria-label="Edit post"
+                title="Edit post"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[#6f786b] transition hover:bg-[#edf2e8] hover:text-[#2e4433] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#36583b]"
+              >
+                <Pencil aria-hidden="true" size={15} />
+              </button>
+            )}
+            {onDelete && (
+              <button
+                type="button"
+                onClick={() => onDelete(post)}
+                aria-label="Delete post"
+                title="Delete post"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[#8b6a64] transition hover:bg-[#fff1ed] hover:text-[#a33d2c] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a33d2c]"
+              >
+                <Trash2 aria-hidden="true" size={15} />
+              </button>
+            )}
+          </div>
+        )}
       </header>
 
       {photos.length > 0 && <PhotoCarousel photos={photos} keys={post.image_urls} />}
