@@ -22,7 +22,7 @@ const feeds = [
   { id: 'friends', label: 'Friends' },
 ]
 
-function SocialPage() {
+function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
   const auth = useAuth()
   const currentUserId = auth?.user?.id ?? null
   const [activeFeed, setActiveFeed] = useState('global')
@@ -34,7 +34,7 @@ function SocialPage() {
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   const [publishedMessage, setPublishedMessage] = useState('')
-  const [isFriendsListOpen, setIsFriendsListOpen] = useState(false)
+  const [isFriendsListOpen, setIsFriendsListOpen] = useState(initialFriendsOpen)
   const [isAddFriendOpen, setIsAddFriendOpen] = useState(false)
   const [isRequestsOpen, setIsRequestsOpen] = useState(false)
   const [username, setUsername] = useState('')
@@ -50,7 +50,7 @@ function SocialPage() {
   const [cancellingRequestId, setCancellingRequestId] = useState(null)
   const [activeRequestsTab, setActiveRequestsTab] = useState('received')
   const [requestsLoading, setRequestsLoading] = useState(true)
-  const [friendsLoading, setFriendsLoading] = useState(false)
+  const [friendsLoading, setFriendsLoading] = useState(initialFriendsOpen)
   const [hasSearched, setHasSearched] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -115,6 +115,10 @@ function SocialPage() {
 
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
+        if (initialFriendsOpen && isFriendsListOpen && !isAddFriendOpen && !isRequestsOpen && onCloseFriends) {
+          onCloseFriends()
+          return
+        }
         setIsFriendsListOpen(false)
         setIsAddFriendOpen(false)
         setIsRequestsOpen(false)
@@ -123,7 +127,7 @@ function SocialPage() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isFriendsListOpen, isAddFriendOpen, isRequestsOpen])
+  }, [initialFriendsOpen, isFriendsListOpen, isAddFriendOpen, isRequestsOpen, onCloseFriends])
 
   useEffect(() => {
     if (!publishedMessage) return undefined
@@ -457,7 +461,7 @@ function SocialPage() {
           error={friendsError}
           requestCount={receivedRequests.length}
           removingFriendId={removingFriendId}
-          onClose={() => setIsFriendsListOpen(false)}
+          onClose={() => (onCloseFriends ? onCloseFriends() : setIsFriendsListOpen(false))}
           onOpenRequests={openRequests}
           onOpenAddFriend={() => setIsAddFriendOpen(true)}
           onRemoveFriend={handleRemoveFriend}

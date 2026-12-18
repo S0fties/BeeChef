@@ -21,6 +21,7 @@ from app.models.recipe import (
     RecipeStatus,
 )
 from app.models.user import User
+from app.models.user_pp import UserPP
 from app.models.preferences import UserAllergyItem, UserAllergyLabel, UserItemPreference
 from app.models.shopping_list import ShoppingList, ShoppingListEntry
 from app.models.diet import UserDiet, DietType
@@ -45,6 +46,7 @@ __all__ = [
     "RecipeImage",
     "RecipeStatus",
     "User",
+    "UserPP",
     "UserAllergyItem",
     "UserAllergyLabel",
     "UserItemPreference",
