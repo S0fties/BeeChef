@@ -12,11 +12,16 @@ import csv
 import logging
 from pathlib import Path
 
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
+from app.models.inventory_entry import InventoryEntry
 from app.models.item import Item, ItemType
+from app.models.recipe import RecipeConsumption
+from app.models.shopping_list import ShoppingListEntry
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -24,12 +29,26 @@ logger = logging.getLogger(__name__)
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 ITEMS_CATALOG_CSV = DEFAULT_DATA_DIR / "items_catalog.csv"
 
+# Seeded 5-digit catalog IDs live in [10000, 99000]; user-created custom catalog
+# items are assigned IDs >= 99001 in inventory_service.create_catalog_item.
+SEEDED_CATALOG_ID_MIN = 10000
+SEEDED_CATALOG_ID_MAX = 99000
 
-def seed_items_catalog(session: Session, csv_path: Path | None = None) -> int:
+
+def seed_items_catalog(
+    session: Session,
+    csv_path: Path | None = None,
+    *,
+    prune_stale: bool = True,
+) -> int:
     """Seed or update the shared catalog from items_catalog.csv.
 
     Uses PostgreSQL's ON CONFLICT DO UPDATE so running this function again
     safely updates modified names/units and adds new items without failing.
+    When ``prune_stale`` is True (default), previously seeded catalog items
+    removed from the CSV (IDs in ``[10000, 99000]``) and their dependent
+    inventory/shopping/consumption references are deleted, while custom
+    items (IDs >= 99001) are never touched.
     """
     path = csv_path or ITEMS_CATALOG_CSV
     if not path.exists():
@@ -42,10 +61,13 @@ def seed_items_catalog(session: Session, csv_path: Path | None = None) -> int:
     if not rows:
         return 0
 
+    csv_ids: set[int] = set()
     inserted_or_updated = 0
     for row in rows:
+        item_id = int(row["id"])
+        csv_ids.add(item_id)
         stmt = insert(Item).values(
-            id=int(row["id"]),
+            id=item_id,
             name=row["name"],
             item_type=ItemType(row["item_type"].lower()),
             category=row["category"],
@@ -66,8 +88,45 @@ def seed_items_catalog(session: Session, csv_path: Path | None = None) -> int:
         session.execute(upsert_stmt)
         inserted_or_updated += 1
 
+    pruned = 0
+    skipped_in_use = 0
+    if prune_stale:
+        stale_ids = list(
+            session.scalars(
+                select(Item.id).where(
+                    Item.id >= SEEDED_CATALOG_ID_MIN,
+                    Item.id <= SEEDED_CATALOG_ID_MAX,
+                    Item.id.notin_(csv_ids),
+                )
+            )
+        )
+        if stale_ids:
+            # Remove RESTRICT foreign-key references before deleting stale seeded items.
+            session.execute(
+                delete(InventoryEntry).where(InventoryEntry.item_id.in_(stale_ids))
+            )
+            session.execute(
+                delete(ShoppingListEntry).where(ShoppingListEntry.item_id.in_(stale_ids))
+            )
+            session.execute(
+                delete(RecipeConsumption).where(RecipeConsumption.item_id.in_(stale_ids))
+            )
+        for stale_id in stale_ids:
+            try:
+                with session.begin_nested():
+                    session.execute(delete(Item).where(Item.id == stale_id))
+                pruned += 1
+            except IntegrityError:
+                skipped_in_use += 1
+
     session.commit()
-    logger.info("Successfully seeded %d items from %s", inserted_or_updated, path.name)
+    logger.info(
+        "Successfully seeded %d items from %s (pruned=%d, kept_in_use=%d)",
+        inserted_or_updated,
+        path.name,
+        pruned,
+        skipped_in_use,
+    )
     return inserted_or_updated
 
 

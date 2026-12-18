@@ -15,7 +15,7 @@ from app.services.image_moderator import ImageModerator, get_image_moderator
 
 router = APIRouter(prefix="/api/v1/posts", tags=["posts"])
 
-# Posts cannot be edited, so a photo never changes once it is published.
+# Each photo id is immutable once created (editing only adds new photo ids or removes old ones).
 _IMAGE_CACHE_CONTROL = "private, max-age=86400, immutable"
 
 
@@ -79,3 +79,37 @@ def get_post_image(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.patch("/{post_id}", response_model=MealPostRead)
+def update_meal_post(
+    post_id: int,
+    remove_image_ids: Annotated[list[int], Form(default_factory=list)],
+    images: Annotated[
+        list[UploadFile],
+        File(
+            default_factory=list,
+            description="Optional new JPEG, PNG or WebP photos to add",
+            json_schema_extra={"items": {"type": "string", "format": "binary"}},
+        ),
+    ],
+    description: Annotated[MealPostDescription | None, Form()] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    moderator: ImageModerator | None = Depends(get_image_moderator),
+):
+    """Edit the caption and/or photos of one of the current user's posts."""
+    return meal_post_service.update_meal_post(
+        db, current_user, post_id, description, remove_image_ids, images, moderator
+    )
+
+
+@router.delete("/{post_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_meal_post(
+    post_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Delete one of the current user's posts and its photos."""
+    meal_post_service.delete_meal_post(db, current_user, post_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -136,3 +136,44 @@ describe('publishing a meal', () => {
     )
   })
 })
+
+describe('editing and deleting a meal post', () => {
+  it('sends caption, removed image ids, and new photos as multipart PATCH', async () => {
+    const updated = { id: 7, description: 'Updated', image_urls: [] }
+    fetch.mockResolvedValue(jsonResponse(200, updated))
+    const photo = new File(['png'], 'new.png', { type: 'image/png' })
+
+    await expect(
+      api.updateMealPost(7, {
+        description: 'Updated',
+        removeImageIds: [11, 12],
+        images: [photo],
+      }),
+    ).resolves.toEqual(updated)
+
+    const [url, options] = fetch.mock.calls.at(-1)
+    expect(url).toBe('/api/v1/posts/7')
+    expect(options.method).toBe('PATCH')
+    expect(options.headers).toEqual({ Authorization: 'Bearer test-token' })
+    expect(options.body).toBeInstanceOf(FormData)
+    expect(options.body.get('description')).toBe('Updated')
+    expect(options.body.getAll('remove_image_ids')).toEqual(['11', '12'])
+    expect(options.body.getAll('images').map((f) => f.name)).toEqual(['new.png'])
+  })
+
+  it('sends DELETE for removing a post', async () => {
+    fetch.mockResolvedValue({
+      ok: true,
+      status: 204,
+      json: () => Promise.reject(new SyntaxError('No content')),
+    })
+
+    await expect(api.deleteMealPost(7)).resolves.toBeNull()
+
+    expect(lastCall()).toMatchObject({
+      url: '/api/v1/posts/7',
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer test-token' },
+    })
+  })
+})
