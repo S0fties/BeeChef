@@ -4,7 +4,12 @@ from app.models.inventory_entry import InventoryEntry
 from app.models.item import Item, ItemType
 from app.models.household_member import HouseholdMember, HouseholdRole
 from app.models.recipe import Recipe, RecipeStatus
-from app.models.shopping_list import ShoppingList, ShoppingListEntry
+from app.models.shopping_list import (
+    ShoppingList,
+    ShoppingListEntry,
+    ShoppingTrip,
+    ShoppingTripItem,
+)
 from tests.helpers import add_household, register_and_login
 
 SHOPPING_URL = "/api/v1/shopping-list"
@@ -144,6 +149,7 @@ def test_shopping_list_crud_and_last_entry_deletes_list(client, db_session):
     assert entry["quantity"] == 2
     assert entry["unit"] == "kg"
     assert entry["is_bought"] is False
+    assert entry["is_manual"] is True
 
     duplicate = client.post(
         f"{SHOPPING_URL}/entries",
@@ -325,23 +331,12 @@ def test_generation_replaces_list_with_depleted_stock_and_history_essentials(
         "Rice Pack",
         "Tomatoes",
     ]
-    generated_by_name = {
-        entry["item"]["name"]: entry for entry in generated_entries
-    }
-    assert generated_by_name["Tomatoes"]["quantity"] == 1
-    assert generated_by_name["Tomatoes"]["unit"] == "kg"
-    for item_name in ("Banana", "Lemon", "Peach"):
-        assert generated_by_name[item_name]["quantity"] == 3
-        assert generated_by_name[item_name]["unit"] == "piece"
-    assert generated_by_name["Lemon Juice"]["quantity"] == 1
-    assert generated_by_name["Lemon Juice"]["unit"] == "l"
-    assert generated_by_name["Cinnamon"]["quantity"] == 1
-    assert generated_by_name["Cinnamon"]["unit"] == "pack"
-    assert generated_by_name["Milk"]["quantity"] == 1
-    assert generated_by_name["Milk"]["unit"] == "l"
-    assert generated_by_name["Rice Pack"]["quantity"] == 1
-    assert generated_by_name["Rice Pack"]["unit"] == "pack"
+    for entry in generated_entries:
+        assert entry["quantity"] is None
+        assert entry["unit"] is None
+        assert entry["is_manual"] is False
 
+    # Manually add Onions (not low stock) and tick Tomatoes as bought.
     added = client.post(
         f"{SHOPPING_URL}/entries",
         params=params,
@@ -349,22 +344,50 @@ def test_generation_replaces_list_with_depleted_stock_and_history_essentials(
         headers=headers,
     )
     assert added.status_code == 201
-    assert len(added.json()["entries"]) == 9
+    added_entries = added.json()["entries"]
+    assert len(added_entries) == 9
+    onions_entry = next(e for e in added_entries if e["item_id"] == 23002)
+    assert onions_entry["is_manual"] is True
+    assert onions_entry["quantity"] is None
+    assert onions_entry["unit"] is None
 
+    tomatoes_entry = next(e for e in added_entries if e["item_id"] == 23001)
+    ticked = client.patch(
+        f"{SHOPPING_URL}/entries/{tomatoes_entry['id']}",
+        params=params,
+        json={"is_bought": True},
+        headers=headers,
+    )
+    assert ticked.status_code == 200
+
+    # Restock Milk in inventory so it is no longer low stock.
+    milk_inv = (
+        db_session.query(InventoryEntry)
+        .filter_by(household_id=household.id, item_id=11008)
+        .one()
+    )
+    milk_inv.quantity = 1500
+    db_session.commit()
+
+    # Regenerate must KEEP manual Onions & bought Tomatoes, and remove restocked Milk.
     regenerated = client.post(
         f"{SHOPPING_URL}/generate", params=params, headers=headers
     )
     assert regenerated.status_code == 200
-    assert [entry["item"]["name"] for entry in regenerated.json()["entries"]] == [
+    regen_entries = regenerated.json()["entries"]
+    assert [entry["item"]["name"] for entry in regen_entries] == [
         "Banana",
         "Cinnamon",
         "Lemon",
         "Lemon Juice",
-        "Milk",
+        "Onions",
         "Peach",
         "Rice Pack",
         "Tomatoes",
     ]
+    regen_by_id = {entry["item_id"]: entry for entry in regen_entries}
+    assert regen_by_id[23002]["is_manual"] is True
+    assert regen_by_id[23001]["is_bought"] is True
     assert db_session.query(ShoppingList).count() == 1
     assert db_session.query(ShoppingListEntry).count() == 8
 
@@ -410,3 +433,203 @@ def test_clear_shopping_list_deletes_entries(client, db_session):
     assert cleared.status_code == 204
     assert client.get(SHOPPING_URL, params=params, headers=headers).json() is None
     assert db_session.query(ShoppingListEntry).count() == 0
+
+
+def test_generate_preserves_manual_items_when_no_low_stock_found(client, db_session):
+    seed_catalog_items(db_session)
+    user_id, headers = register_and_login(client, email="manual-keep@example.com")
+    household = add_household(db_session, user_id)
+    params = {"household_id": household.id}
+
+    added = client.post(
+        f"{SHOPPING_URL}/entries",
+        params=params,
+        json={"item_id": 23001},
+        headers=headers,
+    )
+    assert added.status_code == 201
+
+    regenerated = client.post(
+        f"{SHOPPING_URL}/generate", params=params, headers=headers
+    )
+    assert regenerated.status_code == 200
+    assert [e["item_id"] for e in regenerated.json()["entries"]] == [23001]
+    assert regenerated.json()["entries"][0]["is_manual"] is True
+
+
+def test_complete_shopping_trip_inventory_sync_and_history(client, db_session):
+    seed_catalog_items(db_session)
+    user_id, headers = register_and_login(client, email="completer@example.com")
+    other_id, other_headers = register_and_login(client, email="outsider-hist@example.com")
+    household = add_household(db_session, user_id)
+    params = {"household_id": household.id}
+
+    # Existing low-stock Tomatoes (200 g) and Milk (250 ml) in inventory
+    db_session.add_all(
+        [
+            InventoryEntry(
+                household_id=household.id,
+                item_id=23001,
+                is_available=True,
+                quantity=200,
+                unit="g",
+            ),
+            InventoryEntry(
+                household_id=household.id,
+                item_id=11008,
+                is_available=True,
+                quantity=250,
+                unit="ml",
+            ),
+        ]
+    )
+    db_session.commit()
+
+    # Add 3 items to shopping list: Tomatoes, Milk, Lemon
+    for item_id in (23001, 11008, 11001):
+        res = client.post(
+            f"{SHOPPING_URL}/entries",
+            params=params,
+            json={"item_id": item_id},
+            headers=headers,
+        )
+        assert res.status_code == 201
+
+    # Completing with 0 bought items fails with 400
+    fail_empty = client.post(
+        f"{SHOPPING_URL}/complete",
+        params=params,
+        json={"sync_to_inventory": False, "keep_unbought": True},
+        headers=headers,
+    )
+    assert fail_empty.status_code == 400
+
+    current_list = client.get(SHOPPING_URL, params=params, headers=headers).json()
+    by_item = {e["item_id"]: e for e in current_list["entries"]}
+
+    # Mark Tomatoes and Milk as bought; leave Lemon unbought
+    for iid in (23001, 11008):
+        res = client.patch(
+            f"{SHOPPING_URL}/entries/{by_item[iid]['id']}",
+            params=params,
+            json={"is_bought": True},
+            headers=headers,
+        )
+        assert res.status_code == 200
+
+    # Unit mismatch (entering 'piece' for Tomatoes stored in 'g') rolls back atomically
+    conflict = client.post(
+        f"{SHOPPING_URL}/complete",
+        params=params,
+        json={
+            "sync_to_inventory": True,
+            "keep_unbought": True,
+            "items": [
+                {
+                    "entry_id": by_item[23001]["id"],
+                    "add_to_inventory": True,
+                    "quantity": 2,
+                    "unit": "piece",
+                },
+                {
+                    "entry_id": by_item[11008]["id"],
+                    "add_to_inventory": True,
+                    "quantity": None,
+                    "unit": None,
+                },
+            ],
+        },
+        headers=headers,
+    )
+    assert conflict.status_code == 409
+    assert db_session.query(ShoppingTrip).count() == 0
+    assert db_session.query(ShoppingListEntry).count() == 3
+
+    # Complete successfully:
+    # - Tomatoes: +1 kg -> 1200 g in inventory
+    # - Milk: quantity=None -> converts low-stock 250 ml to binary "In stock" (quantity=None)
+    # - Lemon stays on active list (keep_unbought=True)
+    completed = client.post(
+        f"{SHOPPING_URL}/complete",
+        params=params,
+        json={
+            "sync_to_inventory": True,
+            "keep_unbought": True,
+            "items": [
+                {
+                    "entry_id": by_item[23001]["id"],
+                    "add_to_inventory": True,
+                    "quantity": 1,
+                    "unit": "kg",
+                    "location": "fridge",
+                },
+                {
+                    "entry_id": by_item[11008]["id"],
+                    "add_to_inventory": True,
+                    "quantity": None,
+                    "unit": None,
+                },
+            ],
+        },
+        headers=headers,
+    )
+    assert completed.status_code == 200
+    body = completed.json()
+    assert body["synced_inventory_count"] == 2
+    assert body["trip"]["synced_to_inventory"] is True
+    assert len(body["trip"]["items"]) == 2
+    assert [e["item_id"] for e in body["remaining_list"]["entries"]] == [11001]
+
+    # Verify inventory updates
+    tomatoes_inv = (
+        db_session.query(InventoryEntry)
+        .filter_by(household_id=household.id, item_id=23001)
+        .one()
+    )
+    assert tomatoes_inv.quantity == 1200.0
+    assert tomatoes_inv.unit == "g"
+    assert tomatoes_inv.location == "fridge"
+
+    milk_inv = (
+        db_session.query(InventoryEntry)
+        .filter_by(household_id=household.id, item_id=11008)
+        .one()
+    )
+    assert milk_inv.is_available is True
+    assert milk_inv.quantity is None
+    assert milk_inv.unit is None
+
+    # Verify history listing and non-member privacy
+    history = client.get(f"{SHOPPING_URL}/history", params=params, headers=headers)
+    assert history.status_code == 200
+    trips = history.json()
+    assert len(trips) == 1
+    trip_id = trips[0]["id"]
+    assert {i["item_name"] for i in trips[0]["items"]} == {"Milk", "Tomatoes"}
+
+    forbidden = client.get(
+        f"{SHOPPING_URL}/history", params=params, headers=other_headers
+    )
+    assert forbidden.status_code == 404
+
+    # Re-add past trip items to active list (Lemon already on list, Milk & Tomatoes added)
+    readded = client.post(
+        f"{SHOPPING_URL}/history/{trip_id}/readd", params=params, headers=headers
+    )
+    assert readded.status_code == 200
+    assert sorted(e["item_id"] for e in readded.json()["entries"]) == [
+        11001,
+        11008,
+        23001,
+    ]
+
+    # Delete trip from history
+    deleted = client.delete(
+        f"{SHOPPING_URL}/history/{trip_id}", params=params, headers=headers
+    )
+    assert deleted.status_code == 204
+    assert (
+        client.get(f"{SHOPPING_URL}/history", params=params, headers=headers).json()
+        == []
+    )
+    assert db_session.query(ShoppingTripItem).count() == 0
