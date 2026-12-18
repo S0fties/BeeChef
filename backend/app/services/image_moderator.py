@@ -15,6 +15,11 @@ from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
 
 from app.core.config import settings
+from app.services.gemini_client import (
+    GeminiClientConfig,
+    create_gemini_client,
+    get_gemini_client_config,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -70,11 +75,16 @@ def _blocked_by_filters(response) -> bool:
 
 
 class GeminiImageModerator:
-    def __init__(self, api_key: str, model: str, client=None) -> None:
-        self._client = client or genai.Client(
-            api_key=api_key,
-            http_options=types.HttpOptions(timeout=30_000),  # milliseconds
-        )
+    def __init__(
+        self,
+        api_key: str | None = None,
+        model: str = "",
+        client=None,
+        *,
+        client_config: GeminiClientConfig | None = None,
+    ) -> None:
+        config = client_config or GeminiClientConfig(api_key=api_key)
+        self._client = client or create_gemini_client(config, timeout_ms=30_000)
         self._model = model
 
     def is_safe(self, image_bytes: bytes, mime_type: str) -> bool:
@@ -119,8 +129,8 @@ class GeminiImageModerator:
 
 
 @lru_cache
-def _build_moderator(api_key: str, model: str) -> GeminiImageModerator:
-    return GeminiImageModerator(api_key, model)
+def _build_moderator(config: GeminiClientConfig, model: str) -> GeminiImageModerator:
+    return GeminiImageModerator(model=model, client_config=config)
 
 
 def get_image_moderator() -> ImageModerator | None:
@@ -129,6 +139,7 @@ def get_image_moderator() -> ImageModerator | None:
     Posts without photos still work then; posts with photos are refused.
     Tests override it with a fake moderator.
     """
-    if not settings.GEMINI_API_KEY:
+    config = get_gemini_client_config()
+    if not config.is_configured:
         return None
-    return _build_moderator(settings.GEMINI_API_KEY, settings.MODERATION_MODEL)
+    return _build_moderator(config, settings.MODERATION_MODEL)

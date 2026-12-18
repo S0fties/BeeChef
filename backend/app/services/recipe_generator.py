@@ -19,6 +19,11 @@ from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
 
 from app.core.config import settings
+from app.services.gemini_client import (
+    GeminiClientConfig,
+    create_gemini_client,
+    get_gemini_client_config,
+)
 from app.schemas.recipe_ai import (
     ActionType,
     IngredientUnit,
@@ -229,11 +234,15 @@ def _all_models_failed(codes: list[int]) -> RecipeGenerationError:
 class GeminiRecipeGenerator:
     """Calls Gemini with a fixed JSON output format, falling back to a second model."""
 
-    def __init__(self, api_key: str, models: tuple[str, ...]) -> None:
-        self._client = genai.Client(
-            api_key=api_key,
-            http_options=types.HttpOptions(timeout=120_000),  # milliseconds
-        )
+    def __init__(
+        self,
+        api_key: str | None = None,
+        models: tuple[str, ...] = (),
+        *,
+        client_config: GeminiClientConfig | None = None,
+    ) -> None:
+        config = client_config or GeminiClientConfig(api_key=api_key)
+        self._client = create_gemini_client(config, timeout_ms=120_000)
         self._models = models
 
     def generate(
@@ -550,7 +559,7 @@ def _models(*names: str | None) -> tuple[str, ...]:
 @lru_cache
 def _build_generator(
     provider_order: tuple[str, ...],
-    gemini_key: str | None,
+    gemini_config: GeminiClientConfig,
     gemini_models: tuple[str, ...],
     groq_key: str | None,
     groq_models: tuple[str, ...],
@@ -560,8 +569,10 @@ def _build_generator(
     for provider in provider_order:
         if provider == "groq" and groq_key:
             available.append(("groq", GroqRecipeGenerator(groq_key, groq_models, groq_max_tokens)))
-        elif provider == "gemini" and gemini_key:
-            available.append(("gemini", GeminiRecipeGenerator(gemini_key, gemini_models)))
+        elif provider == "gemini" and gemini_config.is_configured:
+            available.append(
+                ("gemini", GeminiRecipeGenerator(models=gemini_models, client_config=gemini_config))
+            )
     if len(available) == 1:
         return available[0][1]
     return ChainedRecipeGenerator(tuple(available))
@@ -569,7 +580,8 @@ def _build_generator(
 
 def get_recipe_generator() -> RecipeGenerator:
     """FastAPI dependency returning the recipe generator (overridable in tests)."""
-    if not settings.GROQ_API_KEY and not settings.GEMINI_API_KEY:
+    gemini_config = get_gemini_client_config()
+    if not settings.GROQ_API_KEY and not gemini_config.is_configured:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "Recipe generation is not configured on this server.",
@@ -578,7 +590,7 @@ def get_recipe_generator() -> RecipeGenerator:
     order = (first, "gemini" if first == "groq" else "groq")
     return _build_generator(
         order,
-        settings.GEMINI_API_KEY,
+        gemini_config,
         _models(settings.RECIPE_MODEL, settings.RECIPE_FALLBACK_MODEL),
         settings.GROQ_API_KEY,
         _models(settings.GROQ_RECIPE_MODEL, settings.GROQ_RECIPE_FALLBACK_MODEL),
