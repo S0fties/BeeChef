@@ -33,8 +33,14 @@ class Settings(BaseSettings):
     # Gemini model that checks post photos before they are published (uses GEMINI_API_KEY).
     MODERATION_MODEL: str = "gemini-3.5-flash-lite"
 
-    # --- RECEIPT SCANNING ---
+    # --- GEMINI / VERTEX AI ---
     GEMINI_API_KEY: str | None = None
+    # On GCP (Compute Engine / Cloud Run), set True to use Vertex AI + ADC instead of GEMINI_API_KEY.
+    GOOGLE_GENAI_USE_VERTEXAI: bool = False
+    GOOGLE_CLOUD_PROJECT: str | None = None
+    GOOGLE_CLOUD_LOCATION: str = "global"
+
+    # --- RECEIPT SCANNING ---
     # Free-tier Gemini model. Use "gemini-3.8-flash" for better accuracy (lower daily quota).
     RECEIPT_MODEL: str = "gemini-3.5-flash-lite"
     RECEIPT_MAX_CANDIDATES: int = 60
