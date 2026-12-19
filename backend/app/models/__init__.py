@@ -22,7 +22,12 @@ from app.models.recipe import (
 )
 from app.models.user import User
 from app.models.preferences import UserAllergyItem, UserAllergyLabel, UserItemPreference
-from app.models.shopping_list import ShoppingList, ShoppingListEntry
+from app.models.shopping_list import (
+    ShoppingList,
+    ShoppingListEntry,
+    ShoppingTrip,
+    ShoppingTripItem,
+)
 from app.models.diet import UserDiet, DietType
 
 __all__ = [
@@ -50,6 +55,8 @@ __all__ = [
     "UserItemPreference",
     "ShoppingList",
     "ShoppingListEntry",
+    "ShoppingTrip",
+    "ShoppingTripItem",
     "UserDiet",
     "DietType",
 ]

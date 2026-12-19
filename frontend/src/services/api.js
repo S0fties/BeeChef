@@ -157,6 +157,21 @@ export const api = {
     `/api/v1/shopping-list?${new URLSearchParams({ household_id: householdId })}`,
     { method: "DELETE" },
   ),
+  completeShoppingList: (householdId, body) => request(
+    `/api/v1/shopping-list/complete?${new URLSearchParams({ household_id: householdId })}`,
+    { method: "POST", body },
+  ),
+  listShoppingHistory: (householdId) => request(
+    `/api/v1/shopping-list/history${householdId ? `?${new URLSearchParams({ household_id: householdId })}` : ""}`,
+  ),
+  readdShoppingTrip: (householdId, tripId) => request(
+    `/api/v1/shopping-list/history/${tripId}/readd?${new URLSearchParams({ household_id: householdId })}`,
+    { method: "POST" },
+  ),
+  deleteShoppingTrip: (householdId, tripId) => request(
+    `/api/v1/shopping-list/history/${tripId}?${new URLSearchParams({ household_id: householdId })}`,
+    { method: "DELETE" },
+  ),
 
   // Global Feed, newest first. Pass the previous page's next_before_id as beforeId.
   listMealPosts: (options) => request(`/api/v1/posts${feedQuery(options)}`),
