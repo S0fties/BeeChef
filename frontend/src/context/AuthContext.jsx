@@ -92,6 +92,14 @@ export function AuthProvider({ children }) {
     await api.changePassword({ email, current_password, new_password });
   };
 
+  const changeUsername = async (user_name) => {
+    const updated = await api.changeUsername({ new_user_name: user_name });
+    const nextUser = updated?.user_name ? updated : { ...user, user_name };
+    setCachedUser(nextUser);
+    setUser(nextUser);
+    return nextUser;
+  };
+
   const logout = () => {
     setToken(null);
     setCachedUser(null);
@@ -100,7 +108,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, login, register, changePassword, logout, retrySession }}
+      value={{ user, loading, login, register, changePassword, changeUsername, logout, retrySession }}
     >
       {children}
     </AuthContext.Provider>

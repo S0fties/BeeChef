@@ -40,6 +40,9 @@ class PasswordChange(BaseModel):
             raise ValueError("New password must be different from current password")
         return self
 
+class UsernameChange(BaseModel):
+    new_user_name: str = Field(..., min_length=3, max_length=50)
+    
 
 class UserRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)

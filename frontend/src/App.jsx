@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { Package, ShoppingBasket, Sparkles, UserRound, Users } from 'lucide-react'
 import PageWrapper from './components/layout/PageWrapper.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
@@ -14,6 +14,7 @@ import ProfilePage from './pages/ProfilePage.jsx'
 import PreferencesPage from './pages/PreferencesPage.jsx'
 import DietsPage from './pages/DietsPage.jsx'
 import HouseholdPage from './pages/HouseholdPage.jsx'
+import SettingsPage from './pages/SettingsPage.jsx'
 
 // `household: true` marks the pages that show the household bar.
 const routes = [
@@ -26,6 +27,11 @@ const routes = [
 
 const householdRoutes = routes.filter((route) => route.household)
 const plainRoutes = routes.filter((route) => !route.household)
+
+function FriendsRoute() {
+  const navigate = useNavigate()
+  return <SocialPage initialFriendsOpen onCloseFriends={() => navigate(-1)} />
+}
 
 function App() {
   return (
@@ -53,6 +59,8 @@ function App() {
             <Route path="preferences" element={<PreferencesPage />} />
             <Route path="diets"       element={<DietsPage       />} />
             <Route path="household"   element={<HouseholdPage   />} />
+            <Route path="settings"    element={<SettingsPage    />} />
+            <Route path="friends"     element={<FriendsRoute    />} />
             <Route path="*" element={<Navigate to={routes[0].path} replace />} />
           </Route>
         </Route>
