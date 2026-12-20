@@ -58,6 +58,17 @@ def list_global_feed(
     return meal_post_service.list_global_feed(db, limit, before_id)
 
 
+@router.get("/friends", response_model=MealFeedPage)
+def list_friends_feed(
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    before_id: Annotated[int | None, Query(gt=0)] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Friends Feed: meals by the user's accepted friends and the user, newest first."""
+    return meal_post_service.list_friends_feed(db, current_user, limit, before_id)
+
+
 @router.get(
     "/{post_id}/images/{image_id}",
     response_class=Response,

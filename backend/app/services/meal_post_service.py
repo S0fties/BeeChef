@@ -6,11 +6,12 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import select
+from sqlalchemy import case, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.models.friend_request import FriendRequest, FriendRequestStatus
 from app.models.meal_post import MealImage, MealPost
 from app.models.recipe import Recipe
 from app.models.user import User
@@ -165,10 +166,8 @@ def _image_ids_by_post(db: Session, post_ids: list[int]) -> dict[int, list[int]]
     return grouped
 
 
-def list_global_feed(
-    db: Session, limit: int, before_id: int | None = None
-) -> MealFeedPage:
-    """Return one page of every user's posts, newest first.
+def _feed_page(db: Session, limit: int, before_id: int | None, *filters) -> MealFeedPage:
+    """Return one page of posts matching ``filters``, newest first.
 
     Ids grow with every insert, so ordering by id is the same as ordering by
     publish time, and "id < before_id" picks up exactly where the last page
@@ -179,6 +178,7 @@ def list_global_feed(
         select(MealPost, User, Recipe)
         .join(User, User.id == MealPost.author_user_id)
         .join(Recipe, Recipe.meal_id == MealPost.recipe_id)
+        .where(*filters)
         .order_by(MealPost.id.desc())
         # One extra row tells us whether another page exists.
         .limit(limit + 1)
@@ -197,6 +197,52 @@ def list_global_feed(
     return MealFeedPage(
         items=items,
         next_before_id=items[-1].id if has_more else None,
+    )
+
+
+def list_global_feed(
+    db: Session, limit: int, before_id: int | None = None
+) -> MealFeedPage:
+    """Return one page of every user's posts, newest first."""
+    return _feed_page(db, limit, before_id)
+
+
+def _friend_ids(user_id: int):
+    """Subquery of the user's accepted friends, whichever side sent the request.
+
+    Removing a friend deletes the row, and pending or declined requests are
+    filtered out, so only current friendships count (FR-47, FR-48).
+    """
+    return select(
+        case(
+            (FriendRequest.requester_user_id == user_id, FriendRequest.recipient_user_id),
+            else_=FriendRequest.requester_user_id,
+        )
+    ).where(
+        FriendRequest.status == FriendRequestStatus.ACCEPTED,
+        or_(
+            FriendRequest.requester_user_id == user_id,
+            FriendRequest.recipient_user_id == user_id,
+        ),
+    )
+
+
+def list_friends_feed(
+    db: Session, user: User, limit: int, before_id: int | None = None
+) -> MealFeedPage:
+    """Return one page of posts by the user's accepted friends and the user.
+
+    The user's own posts are included so the Friends Feed reads like the
+    Global Feed narrowed to people they know.
+    """
+    return _feed_page(
+        db,
+        limit,
+        before_id,
+        or_(
+            MealPost.author_user_id == user.id,
+            MealPost.author_user_id.in_(_friend_ids(user.id)),
+        ),
     )
 
 
