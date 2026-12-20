@@ -63,13 +63,30 @@ export async function createPersonalRecipe(payload) {
 }
 
 // Quick filters of the generation form (UI-05); values match the backend's
-// RecipeGenerateRequest.diets / meal_types.
+// RecipeGenerateRequest.diets / meal_types. The diets are those of the Diets page.
+// The form shows the first DIET_FILTERS_SHOWN; the rest open with "Show more".
 export const DIET_FILTER_OPTIONS = [
   { value: 'vegan', label: 'Vegan' },
   { value: 'vegetarian', label: 'Vegetarian' },
   { value: 'gluten_free', label: 'Gluten-free' },
   { value: 'dairy_free', label: 'Dairy-free' },
+  { value: 'ketogenic', label: 'Ketogenic' },
+  { value: 'mediterranean', label: 'Mediterranean' },
+  { value: 'pescatarian', label: 'Pescatarian' },
+  { value: 'flexitarian', label: 'Flexitarian' },
+  { value: 'low_carb', label: 'Low carb' },
+  { value: 'high_carb', label: 'High carb' },
+  { value: 'low_fat', label: 'Low fat' },
+  { value: 'high_protein', label: 'High protein' },
+  { value: 'paleo', label: 'Paleo' },
+  { value: 'whole30', label: 'Whole30' },
+  { value: 'whole_foods', label: 'Whole foods' },
+  { value: 'dash', label: 'DASH' },
+  { value: 'anti_inflammatory', label: 'Anti-inflammatory' },
+  { value: 'low_fodmap', label: 'Low FODMAP' },
 ]
+
+export const DIET_FILTERS_SHOWN = 6
 
 export const MEAL_FILTER_OPTIONS = [
   { value: 'meat', label: 'Meat dishes' },
@@ -77,6 +94,13 @@ export const MEAL_FILTER_OPTIONS = [
   { value: 'soup', label: 'Soup only' },
   { value: 'bread_pastry', label: 'Breads & pastries' },
   { value: 'dessert', label: 'Dessert only' },
+  { value: 'breakfast', label: 'Breakfast' },
+  { value: 'light', label: 'Light meals' },
+  { value: 'salad', label: 'Salads' },
+  { value: 'snack', label: 'Snacks' },
+  { value: 'olive_oil', label: 'Olive-oil dishes' },
+  { value: 'pasta_rice', label: 'Pasta & rice' },
+  { value: 'side_dish', label: 'Sides & mezes' },
 ]
 
 // '' = any time; otherwise the maximum total preparation time in minutes.

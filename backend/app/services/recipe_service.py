@@ -3,7 +3,7 @@
 import copy
 import logging
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, get_args
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, UploadFile, status
@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.models.diet import DietType, UserDiet
 from app.models.household_member import HouseholdMember
 from app.models.inventory_entry import InventoryEntry
 from app.models.item import Item, ItemType
@@ -34,6 +35,7 @@ from app.models.recipe import (
 from app.models.user import User
 from app.schemas.recipe import (
     DeductionLine,
+    DietFilter,
     FavoriteMealResponse,
     RecipeCreate,
     RecipeDecisionResponse,
@@ -282,20 +284,49 @@ def _missing_appliances(recipe: StructuredRecipe, appliances: list[str]) -> list
     return list(dict.fromkeys(missing))
 
 
-# A recipe tagged with one of these also fits the requested diet (a vegan dish is vegetarian).
+# Diets the backend can check: a recipe tagged with one of these fits the diet (a vegan
+# dish is vegetarian). The other diet filters have no tag, so only the AI follows them.
 DIET_SATISFIED_BY = {
     "vegan": {"vegan"},
     "vegetarian": {"vegetarian", "vegan"},
+    "pescatarian": {"pescatarian", "vegetarian", "vegan"},
     "gluten_free": {"gluten_free"},
     "dairy_free": {"dairy_free", "vegan"},
+    "ketogenic": {"keto"},
+    "low_carb": {"low_carb", "keto"},
+    "high_protein": {"high_protein"},
 }
+
+
+# A member's saved diet (Diets page) under its diet-filter name.
+MEMBER_DIET_NAMES = {diet: diet.name.lower() for diet in DietType} | {
+    DietType.FODMAP: "low_fodmap",
+}
+_DIET_FILTERS = set(get_args(DietFilter))
+
+
+def _with_member_diets(
+    payload: RecipeGenerateRequest, member_prefs: dict[str, Any] | None
+) -> RecipeGenerateRequest:
+    """Add the selected members' saved diets to the request's diet filters, so a member's
+    diet counts exactly as if it had been ticked in the form."""
+    member_diets = [
+        diet
+        for member in (member_prefs or {}).get("members", [])
+        for diet in member["diets"]
+        if diet in _DIET_FILTERS
+    ]
+    diets = list(dict.fromkeys([*payload.diets, *member_diets]))
+    if diets == list(payload.diets):
+        return payload
+    return payload.model_copy(update={"diets": diets})
 
 
 def _filter_violation(recipe: StructuredRecipe, payload: RecipeGenerateRequest) -> str | None:
     """Why the recipe breaks one of the checkable generation filters, if it does."""
     tags = {tag.value for tag in recipe.tags}
     for diet in payload.diets:
-        if not DIET_SATISFIED_BY[diet] & tags:
+        if diet in DIET_SATISFIED_BY and not DIET_SATISFIED_BY[diet] & tags:
             return f"is not {diet.replace('_', '-')}"
     if (
         payload.max_prep_minutes is not None
@@ -417,9 +448,14 @@ def _build_member_preferences(
         )
     ).all()
 
+    diet_rows = db.execute(
+        select(UserDiet.user_id, UserDiet.diet_type).where(UserDiet.user_id.in_(member_ids))
+    ).all()
+
     preferred: dict[int, set[str]] = {uid: set() for uid in member_ids}
     restricted: dict[int, set[str]] = {uid: set() for uid in member_ids}
     allergies: dict[int, set[str]] = {uid: set() for uid in member_ids}
+    diets: dict[int, set[str]] = {uid: set() for uid in member_ids}
 
     for user_id, pref, name in item_rows:
         target = preferred if pref == PrefLevel.PREFERRED else restricted
@@ -428,11 +464,17 @@ def _build_member_preferences(
         allergies[user_id].add(name)
     for user_id, label in allergy_label_rows:
         allergies[user_id].add(label)
+    for user_id, diet_type in diet_rows:
+        try:
+            diets[user_id].add(MEMBER_DIET_NAMES[DietType(diet_type)])
+        except (ValueError, KeyError):  # a diet code this version does not know
+            continue
 
     members = [
         {
             "name": _display_name(users[uid]),
             "allergies": sorted(allergies[uid]),
+            "diets": sorted(diets[uid]),
             "restricted_ingredients": sorted(restricted[uid]),
             "preferred_ingredients": sorted(preferred[uid]),
         }
@@ -513,6 +555,8 @@ def generate_and_save_recipes(
     member_prefs = _build_member_preferences(
         db, current_user, payload.household_id, payload.member_ids
     )
+    # From here on the selected members' checkable diets count as diet filters too.
+    payload = _with_member_diets(payload, member_prefs)
     household_id = inventory_service.resolve_user_household_id(
         db, current_user, household_id=payload.household_id, allow_none=True
     )
