@@ -71,6 +71,10 @@ class MealPostRead(BaseModel):
     reactions: PostReactions = Field(default_factory=PostReactions)
 
 
+class MealPostCount(BaseModel):
+    count: int
+
+
 class MealFeedPage(BaseModel):
     """One page of a feed, newest first.
 

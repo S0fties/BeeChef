@@ -12,6 +12,7 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.meal_post import (
     MealFeedPage,
+    MealPostCount,
     MealPostDescription,
     MealPostRead,
     PostReactions,
@@ -75,8 +76,28 @@ def list_friends_feed(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Friends Feed: meals by the user's accepted friends and the user, newest first."""
+    """Friends Feed: meals by the user's accepted friends, newest first."""
     return meal_post_service.list_friends_feed(db, current_user, limit, before_id)
+
+
+@router.get("/mine", response_model=MealFeedPage)
+def list_my_posts(
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    before_id: Annotated[int | None, Query(gt=0)] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The user's own posts, newest first. They are not shown in the feeds."""
+    return meal_post_service.list_my_posts(db, current_user, limit, before_id)
+
+
+@router.get("/mine/count", response_model=MealPostCount)
+def count_my_posts(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Number of posts the user has published."""
+    return meal_post_service.count_my_posts(db, current_user)
 
 
 @router.get(

@@ -166,7 +166,10 @@ def test_global_feed_shows_counts_and_the_viewers_reaction(client, maya, omar):
     react(client, maya_headers, post.id, "dislike")
 
     assert feed_item(client, omar[1], post.id)["reactions"] == reactions(1, 1, "like")
-    assert feed_item(client, maya_headers, post.id)["reactions"] == reactions(1, 1, "dislike")
+    # The author sees their own post, with their own reaction, on My posts.
+    assert feed_item(client, maya_headers, post.id, url=f"{POSTS_URL}/mine")[
+        "reactions"
+    ] == reactions(1, 1, "dislike")
 
 
 def test_friends_feed_shows_the_same_reactions(client, db_session, maya, omar):

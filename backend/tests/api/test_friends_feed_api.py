@@ -1,7 +1,7 @@
 """API tests for the Friends Feed (FR-48, UC-11 A3).
 
-The Friends Feed shows posts from the viewer's accepted friends, plus the
-viewer's own posts, newest first. Friendship is read from accepted
+The Friends Feed shows posts from the viewer's accepted friends, newest
+first; the viewer's own posts are on the My posts page instead. Friendship is read from accepted
 FriendRequest rows in either direction, so pending, declined and removed
 friendships never let posts through.
 """
@@ -69,11 +69,11 @@ def test_shows_posts_of_accepted_friends_in_either_direction(client, db_session,
     assert feed_ids(response) == [lina_post.id, maya_post.id]
 
 
-def test_includes_the_viewers_own_posts(client, db_session, omar):
+def test_leaves_out_the_viewers_own_posts(client, db_session, omar):
     omar_id, headers = omar
-    own_post = post_by(db_session, (omar_id, add_recipe(db_session, omar_id)))
+    post_by(db_session, (omar_id, add_recipe(db_session, omar_id)))
 
-    assert feed_ids(get_feed(client, headers)) == [own_post.id]
+    assert feed_ids(get_feed(client, headers)) == []
 
 
 def test_leaves_out_users_who_are_not_friends(client, db_session, omar):

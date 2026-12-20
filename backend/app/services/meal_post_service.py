@@ -20,6 +20,7 @@ from app.models.user import User
 from app.schemas.meal_post import (
     MealFeedPage,
     MealPostAuthor,
+    MealPostCount,
     MealPostRead,
     PostReactions,
     PostRecipe,
@@ -253,8 +254,11 @@ def _feed_page(
 def list_global_feed(
     db: Session, viewer: User, limit: int, before_id: int | None = None
 ) -> MealFeedPage:
-    """Return one page of every user's posts, newest first."""
-    return _feed_page(db, viewer, limit, before_id)
+    """Return one page of every other user's posts, newest first.
+
+    The viewer's own posts are left out; they are listed by list_my_posts.
+    """
+    return _feed_page(db, viewer, limit, before_id, MealPost.author_user_id != viewer.id)
 
 
 def _friend_ids(user_id: int):
@@ -280,21 +284,25 @@ def _friend_ids(user_id: int):
 def list_friends_feed(
     db: Session, user: User, limit: int, before_id: int | None = None
 ) -> MealFeedPage:
-    """Return one page of posts by the user's accepted friends and the user.
-
-    The user's own posts are included so the Friends Feed reads like the
-    Global Feed narrowed to people they know.
-    """
+    """Return one page of posts by the user's accepted friends, newest first."""
     return _feed_page(
-        db,
-        user,
-        limit,
-        before_id,
-        or_(
-            MealPost.author_user_id == user.id,
-            MealPost.author_user_id.in_(_friend_ids(user.id)),
-        ),
+        db, user, limit, before_id, MealPost.author_user_id.in_(_friend_ids(user.id))
     )
+
+
+def list_my_posts(
+    db: Session, user: User, limit: int, before_id: int | None = None
+) -> MealFeedPage:
+    """Return one page of the user's own posts, newest first (My posts page)."""
+    return _feed_page(db, user, limit, before_id, MealPost.author_user_id == user.id)
+
+
+def count_my_posts(db: Session, user: User) -> MealPostCount:
+    """How many posts the user has published; backs the Shares count on the profile."""
+    count = db.scalar(
+        select(func.count()).select_from(MealPost).where(MealPost.author_user_id == user.id)
+    )
+    return MealPostCount(count=count)
 
 
 def get_image_or_404(db: Session, post_id: int, image_id: int) -> MealImage:
