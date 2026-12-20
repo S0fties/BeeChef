@@ -9,6 +9,7 @@ import { api } from '../src/services/api'
 vi.mock('../src/services/api', () => ({
   api: {
     listMealPosts: vi.fn(),
+    listFriendsMealPosts: vi.fn(),
     fetchImage: vi.fn(),
     publishMealPost: vi.fn(),
     listFriendRequests: vi.fn(),
@@ -69,6 +70,7 @@ beforeEach(() => {
   api.listFriendRequests.mockResolvedValue([])
   api.listSentFriendRequests.mockResolvedValue([])
   api.listFriends.mockResolvedValue([])
+  api.listFriendsMealPosts.mockResolvedValue(page([]))
 })
 
 describe('SocialPage global feed', () => {
@@ -179,7 +181,7 @@ describe('SocialPage global feed', () => {
     expect(await within(globalPanel()).findByRole('article', { name: 'One' })).toBeInTheDocument()
   })
 
-  it('keeps the friends feed empty and does not reload the global feed when switching back', async () => {
+  it('does not reload the global feed when switching back from Friends', async () => {
     const user = userEvent.setup()
     api.listMealPosts.mockResolvedValue(page([makePost(1, 'Menemen')]))
 
@@ -187,7 +189,7 @@ describe('SocialPage global feed', () => {
     await within(globalPanel()).findByRole('article', { name: 'Menemen' })
 
     await user.click(screen.getByRole('tab', { name: 'Friends' }))
-    expect(screen.getByRole('tabpanel', { name: 'friends feed' })).toBeEmptyDOMElement()
+    expect(screen.getByRole('tabpanel', { name: 'friends feed' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('tab', { name: 'Global' }))
     expect(within(globalPanel()).getByRole('article', { name: 'Menemen' })).toBeInTheDocument()

@@ -176,6 +176,8 @@ export const api = {
 
   // Global Feed, newest first. Pass the previous page's next_before_id as beforeId.
   listMealPosts: (options) => request(`/api/v1/posts${feedQuery(options)}`),
+  // Friends Feed: accepted friends' posts and your own, paged like the Global Feed.
+  listFriendsMealPosts: (options) => request(`/api/v1/posts/friends${feedQuery(options)}`),
   fetchImage: (path)       => requestBlob(path),
   // A post shares one recipe; photos are optional and moderated by the backend.
   publishMealPost: (meal)  => request("/api/v1/posts", {

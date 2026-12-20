@@ -1,7 +1,9 @@
 import { LoaderCircle, Soup } from 'lucide-react'
 import MealPostCard from './MealPostCard.jsx'
 
-function GlobalFeed({
+// A list of meal posts with its loading, empty and error states. Both the
+// Global and the Friends Feed use it; only the empty state differs.
+function MealFeed({
   posts,
   loading,
   error,
@@ -9,6 +11,9 @@ function GlobalFeed({
   loadingMore,
   loadMoreError,
   currentUserId = null,
+  emptyTitle = 'No meals shared yet',
+  emptyText = 'Meals published by BeeChef cooks will show up here.',
+  emptyAction = null,
   onRetry,
   onLoadMore,
   onEditPost,
@@ -48,10 +53,17 @@ function GlobalFeed({
         <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#edf2e8] text-[#456346]">
           <Soup aria-hidden="true" size={26} />
         </div>
-        <p className="m-0 mt-4 text-sm font-semibold text-[#2e4433]">No meals shared yet</p>
-        <p className="m-0 mt-1 text-sm text-[#777a72]">
-          Meals published by BeeChef cooks will show up here.
-        </p>
+        <p className="m-0 mt-4 text-sm font-semibold text-[#2e4433]">{emptyTitle}</p>
+        <p className="m-0 mt-1 text-sm text-[#777a72]">{emptyText}</p>
+        {emptyAction && (
+          <button
+            type="button"
+            onClick={emptyAction.onClick}
+            className="mt-4 rounded-xl border border-[#d8dfd2] bg-white px-4 py-2 text-sm font-semibold text-[#36583b] transition-colors hover:bg-[#edf2e8]"
+          >
+            {emptyAction.label}
+          </button>
+        )}
       </div>
     )
   }
@@ -97,4 +109,4 @@ function GlobalFeed({
   )
 }
 
-export default GlobalFeed
+export default MealFeed

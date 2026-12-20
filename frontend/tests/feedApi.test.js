@@ -77,6 +77,23 @@ describe('feed API', () => {
   })
 })
 
+describe('friends feed API', () => {
+  it('loads the friends feed, with paging when asked', async () => {
+    const page = { items: [], next_before_id: null }
+    fetch.mockResolvedValue(jsonResponse(200, page))
+
+    await expect(api.listFriendsMealPosts()).resolves.toEqual(page)
+    expect(lastCall()).toMatchObject({
+      url: '/api/v1/posts/friends',
+      method: 'GET',
+      headers: { Authorization: 'Bearer test-token' },
+    })
+
+    await api.listFriendsMealPosts({ beforeId: 42 })
+    expect(lastCall().url).toBe('/api/v1/posts/friends?before_id=42')
+  })
+})
+
 describe('publishing a meal', () => {
   const created = { id: 9, description: null }
   const recipeId = '6f1c1c1e-1111-4a4a-9b9b-000000000001'
