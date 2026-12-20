@@ -15,6 +15,7 @@ import PreferencesPage from './pages/PreferencesPage.jsx'
 import DietsPage from './pages/DietsPage.jsx'
 import HouseholdPage from './pages/HouseholdPage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
+import MyPostsPage from './pages/MyPostsPage.jsx'
 
 // `household: true` marks the pages that show the household bar.
 const routes = [
@@ -61,6 +62,8 @@ function App() {
             <Route path="household"   element={<HouseholdPage   />} />
             <Route path="settings"    element={<SettingsPage    />} />
             <Route path="friends"     element={<FriendsRoute    />} />
+            {/* Only linked from the Shares count on the profile for now. */}
+            <Route path="profile/posts" element={<MyPostsPage />} />
             <Route path="*" element={<Navigate to={routes[0].path} replace />} />
           </Route>
         </Route>

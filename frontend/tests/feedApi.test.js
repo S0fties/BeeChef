@@ -94,6 +94,26 @@ describe('friends feed API', () => {
   })
 })
 
+describe('my posts API', () => {
+  it('lists the user\'s own posts, with paging when asked', async () => {
+    const page = { items: [], next_before_id: null }
+    fetch.mockResolvedValue(jsonResponse(200, page))
+
+    await expect(api.listMyMealPosts()).resolves.toEqual(page)
+    expect(lastCall().url).toBe('/api/v1/posts/mine')
+
+    await api.listMyMealPosts({ beforeId: 9 })
+    expect(lastCall().url).toBe('/api/v1/posts/mine?before_id=9')
+  })
+
+  it('counts the user\'s own posts', async () => {
+    fetch.mockResolvedValue(jsonResponse(200, { count: 7 }))
+
+    await expect(api.countMyMealPosts()).resolves.toEqual({ count: 7 })
+    expect(lastCall()).toMatchObject({ url: '/api/v1/posts/mine/count', method: 'GET' })
+  })
+})
+
 describe('post reactions API', () => {
   const summary = { like_count: 1, dislike_count: 0, my_reaction: 'like' }
 

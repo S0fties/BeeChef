@@ -10,7 +10,6 @@ vi.mock('../src/services/api', () => ({
     listMealPosts: vi.fn(),
     listFriendsMealPosts: vi.fn(),
     fetchImage: vi.fn(),
-    deleteMealPost: vi.fn(),
     listFriendRequests: vi.fn(),
     listSentFriendRequests: vi.fn(),
     listFriends: vi.fn(),
@@ -18,11 +17,6 @@ vi.mock('../src/services/api', () => ({
     acceptFriendRequest: vi.fn(),
     searchUsers: vi.fn(),
   },
-}))
-
-// The viewer is the author of makePost(1, ...), so that post is their own.
-vi.mock('../src/context/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 101 } }),
 }))
 
 const makePost = (id, title) => ({
@@ -212,23 +206,5 @@ describe('SocialPage friends feed stays in step with friendships', () => {
 
     expect(api.removeFriend).toHaveBeenCalledWith(102)
     expect(api.listFriendsMealPosts).not.toHaveBeenCalled()
-  })
-
-  it('removes a deleted own post from both feeds', async () => {
-    const user = userEvent.setup()
-    const ownPost = makePost(1, 'My menemen')
-    api.listMealPosts.mockResolvedValue(page([ownPost]))
-    api.listFriendsMealPosts.mockResolvedValue(page([ownPost]))
-    api.deleteMealPost.mockResolvedValue(null)
-    renderPage()
-    const panel = await openFriendsTab(user)
-    const card = await within(panel).findByRole('article', { name: 'My menemen' })
-
-    await user.click(within(card).getByRole('button', { name: 'Delete post' }))
-    await user.click(screen.getByRole('button', { name: 'Delete' }))
-
-    expect(await within(panel).findByText('No posts from your friends yet')).toBeInTheDocument()
-    await user.click(screen.getByRole('tab', { name: 'Global' }))
-    expect(screen.queryByRole('article', { name: 'My menemen' })).not.toBeInTheDocument()
   })
 })

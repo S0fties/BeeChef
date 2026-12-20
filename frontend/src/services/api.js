@@ -178,6 +178,9 @@ export const api = {
   listMealPosts: (options) => request(`/api/v1/posts${feedQuery(options)}`),
   // Friends Feed: accepted friends' posts and your own, paged like the Global Feed.
   listFriendsMealPosts: (options) => request(`/api/v1/posts/friends${feedQuery(options)}`),
+  // Your own posts are only listed here (the My posts page), not in the feeds.
+  listMyMealPosts: (options) => request(`/api/v1/posts/mine${feedQuery(options)}`),
+  countMyMealPosts: ()       => request("/api/v1/posts/mine/count"),
   // Both answer with the post's current counts and your own reaction.
   setPostReaction: (postId, reaction) => request(`/api/v1/posts/${postId}/reaction`, {
     method: "PUT",

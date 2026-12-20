@@ -10,7 +10,8 @@ function MealFeed({
   hasMore,
   loadingMore,
   loadMoreError,
-  currentUserId = null,
+  // True on the My posts page: every post is the viewer's own and can be edited.
+  ownPosts = false,
   emptyTitle = 'No meals shared yet',
   emptyText = 'Meals published by BeeChef cooks will show up here.',
   emptyAction = null,
@@ -78,7 +79,7 @@ function MealFeed({
         <MealPostCard
           key={post.id}
           post={post}
-          isOwn={currentUserId != null && post.author.id === currentUserId}
+          isOwn={ownPosts}
           onEdit={onEditPost}
           onDelete={onDeletePost}
           onReact={onReact}

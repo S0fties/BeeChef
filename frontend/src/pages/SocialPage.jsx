@@ -1,21 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Plus, UsersRound } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { UsersRound } from 'lucide-react'
 import AddFriendDialog from '../components/social/AddFriendDialog.jsx'
-import DeleteMealPostDialog from '../components/social/DeleteMealPostDialog.jsx'
-import EditMealPostDialog from '../components/social/EditMealPostDialog.jsx'
 import FriendsPanel from '../components/social/FriendsPanel.jsx'
 import FriendRequestsDialog from '../components/social/FriendRequestsDialog.jsx'
 import MealFeed from '../components/social/MealFeed.jsx'
 import PublishMealDialog from '../components/social/PublishMealDialog.jsx'
-import { useAuth } from '../context/AuthContext'
+import ShareMealPrompt from '../components/social/ShareMealPrompt.jsx'
 import { useMealFeed } from '../hooks/useMealFeed'
 import { usePostReactions } from '../hooks/usePostReactions'
 import { api } from '../services/api'
 
-const PUBLISHED_MESSAGE = 'Your meal was published.'
-const UPDATED_MESSAGE = 'Your post was updated.'
-const DELETED_MESSAGE = 'Your post was deleted.'
-const DELETE_POST_ERROR = 'Could not delete the post. Please try again.'
 const PUBLISHED_MESSAGE_MS = 4000
 
 // Page loaders for useMealFeed. They look up `api` at call time, so tests
@@ -29,8 +24,6 @@ const feeds = [
 ]
 
 function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
-  const auth = useAuth()
-  const currentUserId = auth?.user?.id ?? null
   const [activeFeed, setActiveFeed] = useState('global')
   // The Friends Feed is fetched the first time its tab is opened, then kept.
   const [friendsFeedOpened, setFriendsFeedOpened] = useState(false)
@@ -49,11 +42,7 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
   )
   const postReactions = usePostReactions(applyReactions)
   const [isPublishOpen, setIsPublishOpen] = useState(false)
-  const [editingPost, setEditingPost] = useState(null)
-  const [deletingPost, setDeletingPost] = useState(null)
-  const [deleting, setDeleting] = useState(false)
-  const [deleteError, setDeleteError] = useState('')
-  const [publishedMessage, setPublishedMessage] = useState('')
+  const [published, setPublished] = useState(false)
   const [isFriendsListOpen, setIsFriendsListOpen] = useState(initialFriendsOpen)
   const [isAddFriendOpen, setIsAddFriendOpen] = useState(false)
   const [isRequestsOpen, setIsRequestsOpen] = useState(false)
@@ -150,66 +139,23 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
   }, [initialFriendsOpen, isFriendsListOpen, isAddFriendOpen, isRequestsOpen, onCloseFriends])
 
   useEffect(() => {
-    if (!publishedMessage) return undefined
-    const timer = setTimeout(() => setPublishedMessage(''), PUBLISHED_MESSAGE_MS)
+    if (!published) return undefined
+    const timer = setTimeout(() => setPublished(false), PUBLISHED_MESSAGE_MS)
     return () => clearTimeout(timer)
-  }, [publishedMessage])
+  }, [published])
 
   const openPublish = () => {
-    setPublishedMessage('')
+    setPublished(false)
     setIsPublishOpen(true)
   }
 
   const closePublish = useCallback(() => setIsPublishOpen(false), [])
 
-  const handlePublished = useCallback(
-    (post) => {
-      setIsPublishOpen(false)
-      globalFeed.addPublishedPost(post)
-      if (friendsFeedOpened) friendsFeed.addPublishedPost(post)
-      setPublishedMessage(PUBLISHED_MESSAGE)
-    },
-    [globalFeed, friendsFeed, friendsFeedOpened],
-  )
-
-  const closeEdit = useCallback(() => setEditingPost(null), [])
-
-  const handleUpdated = useCallback(
-    (post) => {
-      setEditingPost(null)
-      globalFeed.updatePost(post)
-      friendsFeed.updatePost(post)
-      setPublishedMessage(UPDATED_MESSAGE)
-    },
-    [globalFeed, friendsFeed],
-  )
-
-  const openDelete = useCallback((post) => {
-    setDeleteError('')
-    setDeletingPost(post)
+  // Your own posts are not in the feeds, so the confirmation links to them.
+  const handlePublished = useCallback(() => {
+    setIsPublishOpen(false)
+    setPublished(true)
   }, [])
-
-  const closeDelete = useCallback(() => {
-    setDeleteError('')
-    setDeletingPost(null)
-  }, [])
-
-  const handleConfirmDelete = async () => {
-    if (!deletingPost || deleting) return
-    setDeleteError('')
-    setDeleting(true)
-    try {
-      await api.deleteMealPost(deletingPost.id)
-      globalFeed.removePost(deletingPost.id)
-      friendsFeed.removePost(deletingPost.id)
-      setDeletingPost(null)
-      setPublishedMessage(DELETED_MESSAGE)
-    } catch (requestError) {
-      setDeleteError(requestError?.message || DELETE_POST_ERROR)
-    } finally {
-      setDeleting(false)
-    }
-  }
 
   const resetAddFriend = () => {
     setIsAddFriendOpen(false)
@@ -394,11 +340,8 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
     hasMore: feed.hasMore,
     loadingMore: feed.loadingMore,
     loadMoreError: feed.loadMoreError,
-    currentUserId,
     onRetry: feed.reload,
     onLoadMore: feed.loadMore,
-    onEditPost: setEditingPost,
-    onDeletePost: openDelete,
     onReact: postReactions.react,
     pendingReactionIds: postReactions.pendingIds,
     failedReactionPostId: postReactions.failedPostId,
@@ -446,23 +389,16 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
         role="tabpanel"
         aria-label={`${activeFeed} feed`}
       >
-        <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-[#e4e8de] bg-white px-4 py-3">
-          <p className="m-0 text-sm text-[#74796e]">What did you cook today?</p>
-          <button
-            type="button"
-            onClick={openPublish}
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[#36583b] px-4 text-sm font-semibold text-white transition hover:bg-[#29472f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#36583b]"
-          >
-            <Plus aria-hidden="true" size={17} />
-            Share a meal
-          </button>
-        </div>
-        {publishedMessage && (
+        <ShareMealPrompt onShare={openPublish} />
+        {published && (
           <p
             role="status"
             className="mb-0 mt-3 rounded-xl bg-[#eff5eb] px-4 py-3 text-sm text-[#36583b]"
           >
-            {publishedMessage}
+            Your meal was published.{' '}
+            <Link to="/profile/posts" className="font-semibold underline-offset-2 hover:underline">
+              See your posts
+            </Link>
           </p>
         )}
         {activeFeed === 'global' ? (
@@ -479,24 +415,6 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
 
       {isPublishOpen && (
         <PublishMealDialog onClose={closePublish} onPublished={handlePublished} />
-      )}
-
-      {editingPost && (
-        <EditMealPostDialog
-          post={editingPost}
-          onClose={closeEdit}
-          onUpdated={handleUpdated}
-        />
-      )}
-
-      {deletingPost && (
-        <DeleteMealPostDialog
-          post={deletingPost}
-          deleting={deleting}
-          error={deleteError}
-          onCancel={closeDelete}
-          onConfirm={handleConfirmDelete}
-        />
       )}
 
       {isFriendsListOpen && (
