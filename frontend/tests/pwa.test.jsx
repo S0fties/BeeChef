@@ -277,7 +277,7 @@ describe('AuthContext offline resilience (FR-05)', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Log in' })).toBeInTheDocument()
     expect(localStorage.getItem('access_token')).toBeNull()
     expect(localStorage.getItem('cached_user')).toBeNull()
   })
