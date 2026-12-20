@@ -98,6 +98,12 @@ export function useMealFeed(fetchPage, { enabled = true } = {}) {
     )
   }, [])
 
+  const updateReactions = useCallback((postId, reactions) => {
+    setPosts((current) =>
+      current.map((item) => (item.id === postId ? { ...item, reactions } : item)),
+    )
+  }, [])
+
   const removePost = useCallback((postId) => {
     setPosts((current) => current.filter((item) => item.id !== postId))
   }, [])
@@ -114,5 +120,6 @@ export function useMealFeed(fetchPage, { enabled = true } = {}) {
     addPublishedPost,
     updatePost,
     removePost,
+    updateReactions,
   }
 }

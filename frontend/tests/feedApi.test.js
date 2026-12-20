@@ -94,6 +94,29 @@ describe('friends feed API', () => {
   })
 })
 
+describe('post reactions API', () => {
+  const summary = { like_count: 1, dislike_count: 0, my_reaction: 'like' }
+
+  it('sets a reaction with PUT', async () => {
+    fetch.mockResolvedValue(jsonResponse(200, summary))
+
+    await expect(api.setPostReaction(7, 'like')).resolves.toEqual(summary)
+
+    const [url, options] = fetch.mock.calls.at(-1)
+    expect(url).toBe('/api/v1/posts/7/reaction')
+    expect(options.method).toBe('PUT')
+    expect(JSON.parse(options.body)).toEqual({ reaction: 'like' })
+  })
+
+  it('removes a reaction with DELETE', async () => {
+    fetch.mockResolvedValue(jsonResponse(200, { ...summary, like_count: 0, my_reaction: null }))
+
+    await api.removePostReaction(7)
+
+    expect(lastCall()).toMatchObject({ url: '/api/v1/posts/7/reaction', method: 'DELETE' })
+  })
+})
+
 describe('publishing a meal', () => {
   const created = { id: 9, description: null }
   const recipeId = '6f1c1c1e-1111-4a4a-9b9b-000000000001'

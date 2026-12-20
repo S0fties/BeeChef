@@ -9,6 +9,7 @@ import MealFeed from '../components/social/MealFeed.jsx'
 import PublishMealDialog from '../components/social/PublishMealDialog.jsx'
 import { useAuth } from '../context/AuthContext'
 import { useMealFeed } from '../hooks/useMealFeed'
+import { usePostReactions } from '../hooks/usePostReactions'
 import { api } from '../services/api'
 
 const PUBLISHED_MESSAGE = 'Your meal was published.'
@@ -36,6 +37,17 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
   const globalFeed = useMealFeed(loadGlobalPage)
   const friendsFeed = useMealFeed(loadFriendsPage, { enabled: friendsFeedOpened })
   const { reload: reloadFriendsFeed } = friendsFeed
+  const { updateReactions: updateGlobalReactions } = globalFeed
+  const { updateReactions: updateFriendsReactions } = friendsFeed
+  // A post can be in both feeds, so a reaction updates both copies.
+  const applyReactions = useCallback(
+    (postId, reactions) => {
+      updateGlobalReactions(postId, reactions)
+      updateFriendsReactions(postId, reactions)
+    },
+    [updateGlobalReactions, updateFriendsReactions],
+  )
+  const postReactions = usePostReactions(applyReactions)
   const [isPublishOpen, setIsPublishOpen] = useState(false)
   const [editingPost, setEditingPost] = useState(null)
   const [deletingPost, setDeletingPost] = useState(null)
@@ -387,6 +399,9 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
     onLoadMore: feed.loadMore,
     onEditPost: setEditingPost,
     onDeletePost: openDelete,
+    onReact: postReactions.react,
+    pendingReactionIds: postReactions.pendingIds,
+    failedReactionPostId: postReactions.failedPostId,
   })
 
   return (

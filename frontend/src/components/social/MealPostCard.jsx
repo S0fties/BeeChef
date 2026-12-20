@@ -1,11 +1,20 @@
 import { Pencil, Trash2 } from 'lucide-react'
 import { RecipeCard } from '../recipes'
 import PhotoCarousel from './PhotoCarousel.jsx'
+import PostReactionBar from './PostReactionBar.jsx'
 import { useAuthorizedImages } from '../../hooks/useAuthorizedImages'
 import { toSharedRecipeCardData } from '../../utils/sharedRecipeCard'
 import { formatTimeAgo } from '../../utils/timeAgo'
 
-function MealPostCard({ post, isOwn = false, onEdit, onDelete }) {
+function MealPostCard({
+  post,
+  isOwn = false,
+  onEdit,
+  onDelete,
+  onReact,
+  reactionPending = false,
+  reactionFailed = false,
+}) {
   const { author, recipe } = post
   const fullName = [author.name, author.surname].filter(Boolean).join(' ')
   const initial = (author.name || author.user_name).charAt(0).toUpperCase()
@@ -74,6 +83,15 @@ function MealPostCard({ post, isOwn = false, onEdit, onDelete }) {
         className="mt-3"
         recipe={toSharedRecipeCardData(recipe, photos[0]?.src)}
       />
+
+      {onReact && (
+        <PostReactionBar
+          reactions={post.reactions}
+          pending={reactionPending}
+          failed={reactionFailed}
+          onReact={(reaction) => onReact(post, reaction)}
+        />
+      )}
     </article>
   )
 }

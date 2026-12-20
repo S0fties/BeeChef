@@ -178,6 +178,14 @@ export const api = {
   listMealPosts: (options) => request(`/api/v1/posts${feedQuery(options)}`),
   // Friends Feed: accepted friends' posts and your own, paged like the Global Feed.
   listFriendsMealPosts: (options) => request(`/api/v1/posts/friends${feedQuery(options)}`),
+  // Both answer with the post's current counts and your own reaction.
+  setPostReaction: (postId, reaction) => request(`/api/v1/posts/${postId}/reaction`, {
+    method: "PUT",
+    body: { reaction },
+  }),
+  removePostReaction: (postId) => request(`/api/v1/posts/${postId}/reaction`, {
+    method: "DELETE",
+  }),
   fetchImage: (path)       => requestBlob(path),
   // A post shares one recipe; photos are optional and moderated by the backend.
   publishMealPost: (meal)  => request("/api/v1/posts", {

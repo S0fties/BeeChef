@@ -18,6 +18,9 @@ function MealFeed({
   onLoadMore,
   onEditPost,
   onDeletePost,
+  onReact,
+  pendingReactionIds = null,
+  failedReactionPostId = null,
 }) {
   if (loading) {
     return (
@@ -78,6 +81,9 @@ function MealFeed({
           isOwn={currentUserId != null && post.author.id === currentUserId}
           onEdit={onEditPost}
           onDelete={onDeletePost}
+          onReact={onReact}
+          reactionPending={pendingReactionIds?.has(post.id) ?? false}
+          reactionFailed={failedReactionPostId === post.id}
         />
       ))}
 
