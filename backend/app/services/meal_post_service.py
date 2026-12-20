@@ -6,16 +6,24 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import case, or_, select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import case, delete, func, or_, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.friend_request import FriendRequest, FriendRequestStatus
 from app.models.meal_post import MealImage, MealPost
+from app.models.meal_post_reaction import MealPostReaction, ReactionType
 from app.models.recipe import Recipe
 from app.models.user import User
-from app.schemas.meal_post import MealFeedPage, MealPostAuthor, MealPostRead, PostRecipe
+from app.schemas.meal_post import (
+    MealFeedPage,
+    MealPostAuthor,
+    MealPostRead,
+    PostReactions,
+    PostRecipe,
+)
 from app.services.image_moderator import ImageModerationError, ImageModerator
 from app.services.image_validation import sniff_image_type
 
@@ -36,7 +44,11 @@ def image_url(post_id: int, image_id: int) -> str:
 
 
 def to_read(
-    post: MealPost, author: User, recipe: Recipe, image_ids: list[int]
+    post: MealPost,
+    author: User,
+    recipe: Recipe,
+    image_ids: list[int],
+    reactions: PostReactions | None = None,
 ) -> MealPostRead:
     return MealPostRead(
         id=post.id,
@@ -54,6 +66,7 @@ def to_read(
             blocks=recipe.blocks,
         ),
         image_urls=[image_url(post.id, image_id) for image_id in image_ids],
+        reactions=reactions or PostReactions(),
     )
 
 
@@ -166,13 +179,48 @@ def _image_ids_by_post(db: Session, post_ids: list[int]) -> dict[int, list[int]]
     return grouped
 
 
-def _feed_page(db: Session, limit: int, before_id: int | None, *filters) -> MealFeedPage:
+def _reactions_by_post(
+    db: Session, post_ids: list[int], viewer_id: int
+) -> dict[int, PostReactions]:
+    """Like/dislike counts and the viewer's reaction for each post, in one query.
+
+    Posts nobody reacted to are missing from the result; callers fall back
+    to zero counts.
+    """
+    if not post_ids:
+        return {}
+    rows = db.execute(
+        select(
+            MealPostReaction.post_id,
+            func.count().filter(MealPostReaction.reaction == ReactionType.LIKE),
+            func.count().filter(MealPostReaction.reaction == ReactionType.DISLIKE),
+            # At most one row per user and post, so max() just picks the viewer's.
+            func.max(
+                case(
+                    (MealPostReaction.user_id == viewer_id, MealPostReaction.reaction),
+                )
+            ),
+        )
+        .where(MealPostReaction.post_id.in_(post_ids))
+        .group_by(MealPostReaction.post_id)
+    ).all()
+    return {
+        post_id: PostReactions(
+            like_count=likes, dislike_count=dislikes, my_reaction=my_reaction
+        )
+        for post_id, likes, dislikes, my_reaction in rows
+    }
+
+
+def _feed_page(
+    db: Session, viewer: User, limit: int, before_id: int | None, *filters
+) -> MealFeedPage:
     """Return one page of posts matching ``filters``, newest first.
 
     Ids grow with every insert, so ordering by id is the same as ordering by
     publish time, and "id < before_id" picks up exactly where the last page
-    ended (keyset pagination). Photo ids come from one extra query for the
-    whole page; image bytes are never loaded here.
+    ended (keyset pagination). Photo ids and reaction counts each come from
+    one extra query for the whole page; image bytes are never loaded here.
     """
     query = (
         select(MealPost, User, Recipe)
@@ -189,9 +237,11 @@ def _feed_page(db: Session, limit: int, before_id: int | None, *filters) -> Meal
     rows = db.execute(query).all()
     has_more = len(rows) > limit
     rows = rows[:limit]
-    image_ids = _image_ids_by_post(db, [post.id for post, _, _ in rows])
+    post_ids = [post.id for post, _, _ in rows]
+    image_ids = _image_ids_by_post(db, post_ids)
+    reactions = _reactions_by_post(db, post_ids, viewer.id)
     items = [
-        to_read(post, author, recipe, image_ids.get(post.id, []))
+        to_read(post, author, recipe, image_ids.get(post.id, []), reactions.get(post.id))
         for post, author, recipe in rows
     ]
     return MealFeedPage(
@@ -201,10 +251,10 @@ def _feed_page(db: Session, limit: int, before_id: int | None, *filters) -> Meal
 
 
 def list_global_feed(
-    db: Session, limit: int, before_id: int | None = None
+    db: Session, viewer: User, limit: int, before_id: int | None = None
 ) -> MealFeedPage:
     """Return one page of every user's posts, newest first."""
-    return _feed_page(db, limit, before_id)
+    return _feed_page(db, viewer, limit, before_id)
 
 
 def _friend_ids(user_id: int):
@@ -237,6 +287,7 @@ def list_friends_feed(
     """
     return _feed_page(
         db,
+        user,
         limit,
         before_id,
         or_(
@@ -255,10 +306,15 @@ def get_image_or_404(db: Session, post_id: int, image_id: int) -> MealImage:
     return image
 
 
-def _get_owned_post(db: Session, post_id: int, current_user: User, action: str) -> MealPost:
+def _post_or_404(db: Session, post_id: int) -> MealPost:
     post = db.get(MealPost, post_id)
     if post is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Post not found")
+    return post
+
+
+def _get_owned_post(db: Session, post_id: int, current_user: User, action: str) -> MealPost:
+    post = _post_or_404(db, post_id)
     if post.author_user_id != current_user.id:
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
@@ -340,7 +396,8 @@ def update_meal_post(
     final_image_ids = [image.id for image in kept_images] + [
         image.id for image in added_images
     ]
-    return to_read(post, current_user, recipe, final_image_ids)
+    reactions = _reactions_by_post(db, [post.id], current_user.id).get(post.id)
+    return to_read(post, current_user, recipe, final_image_ids, reactions)
 
 
 def delete_meal_post(db: Session, current_user: User, post_id: int) -> None:
@@ -353,3 +410,45 @@ def delete_meal_post(db: Session, current_user: User, post_id: int) -> None:
         db.rollback()
         logger.exception("Deleting meal post %s failed", post_id)
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, _DELETE_FAILED)
+
+
+def _reactions_of(db: Session, post_id: int, viewer_id: int) -> PostReactions:
+    return _reactions_by_post(db, [post_id], viewer_id).get(post_id) or PostReactions()
+
+
+def set_reaction(
+    db: Session, user: User, post_id: int, reaction: ReactionType
+) -> PostReactions:
+    """Like or dislike a post; a second reaction replaces the first.
+
+    INSERT ... ON CONFLICT DO UPDATE is one atomic statement, so double clicks
+    or two open tabs can never leave two reactions for the same user.
+    """
+    _post_or_404(db, post_id)
+    upsert = insert(MealPostReaction).values(
+        post_id=post_id, user_id=user.id, reaction=reaction
+    )
+    upsert = upsert.on_conflict_do_update(
+        index_elements=[MealPostReaction.post_id, MealPostReaction.user_id],
+        set_={"reaction": upsert.excluded.reaction},
+    )
+    try:
+        db.execute(upsert)
+        db.commit()
+    except IntegrityError:
+        # The post was deleted between the check above and the insert.
+        db.rollback()
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Post not found")
+    return _reactions_of(db, post_id, user.id)
+
+
+def remove_reaction(db: Session, user: User, post_id: int) -> PostReactions:
+    """Take back the user's reaction; doing it twice is harmless."""
+    _post_or_404(db, post_id)
+    db.execute(
+        delete(MealPostReaction).where(
+            MealPostReaction.post_id == post_id, MealPostReaction.user_id == user.id
+        )
+    )
+    db.commit()
+    return _reactions_of(db, post_id, user.id)

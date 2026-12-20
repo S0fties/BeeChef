@@ -7,13 +7,23 @@ from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile,
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.rate_limit import user_rate_limit
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.meal_post import MealFeedPage, MealPostDescription, MealPostRead
+from app.schemas.meal_post import (
+    MealFeedPage,
+    MealPostDescription,
+    MealPostRead,
+    PostReactions,
+    ReactionUpdate,
+)
 from app.services import meal_post_service
 from app.services.image_moderator import ImageModerator, get_image_moderator
 
 router = APIRouter(prefix="/api/v1/posts", tags=["posts"])
+
+# Likes and dislikes share one budget per user, so toggling cannot get around it.
+_react_rate_limit = Depends(user_rate_limit("posts_react", max_requests=60, window_seconds=60))
 
 # Each photo id is immutable once created (editing only adds new photo ids or removes old ones).
 _IMAGE_CACHE_CONTROL = "private, max-age=86400, immutable"
@@ -55,7 +65,7 @@ def list_global_feed(
     current_user: User = Depends(get_current_user),
 ):
     """Global Feed: meals published by all users, newest first."""
-    return meal_post_service.list_global_feed(db, limit, before_id)
+    return meal_post_service.list_global_feed(db, current_user, limit, before_id)
 
 
 @router.get("/friends", response_model=MealFeedPage)
@@ -124,3 +134,32 @@ def delete_meal_post(
     """Delete one of the current user's posts and its photos."""
     meal_post_service.delete_meal_post(db, current_user, post_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put(
+    "/{post_id}/reaction",
+    response_model=PostReactions,
+    dependencies=[_react_rate_limit],
+)
+def set_reaction(
+    post_id: int,
+    payload: ReactionUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Like or dislike a post. Sending the other reaction switches it."""
+    return meal_post_service.set_reaction(db, current_user, post_id, payload.reaction)
+
+
+@router.delete(
+    "/{post_id}/reaction",
+    response_model=PostReactions,
+    dependencies=[_react_rate_limit],
+)
+def remove_reaction(
+    post_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Take back your like or dislike."""
+    return meal_post_service.remove_reaction(db, current_user, post_id)
