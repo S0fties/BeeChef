@@ -3,6 +3,7 @@
 import logging
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import HTTPException, UploadFile, status
@@ -15,7 +16,7 @@ from app.core.config import settings
 from app.models.friend_request import FriendRequest, FriendRequestStatus
 from app.models.meal_post import MealImage, MealPost
 from app.models.meal_post_reaction import MealPostReaction, ReactionType
-from app.models.recipe import Recipe
+from app.models.recipe import Recipe, RecipeImage
 from app.models.user import User
 from app.schemas.meal_post import (
     MealFeedPage,
@@ -44,12 +45,19 @@ def image_url(post_id: int, image_id: int) -> str:
     return f"/api/v1/posts/{post_id}/images/{image_id}"
 
 
+def recipe_photo_url(post_id: int, updated_at: datetime) -> str:
+    """Address of the shared recipe's photo; the version changes with the photo."""
+    version = int(updated_at.timestamp() * 1000)
+    return f"/api/v1/posts/{post_id}/recipe-photo?v={version}"
+
+
 def to_read(
     post: MealPost,
     author: User,
     recipe: Recipe,
     image_ids: list[int],
     reactions: PostReactions | None = None,
+    recipe_photo_at: datetime | None = None,
 ) -> MealPostRead:
     return MealPostRead(
         id=post.id,
@@ -65,6 +73,7 @@ def to_read(
             ingredients=recipe.ingredients,
             required_appliances=recipe.required_appliances,
             blocks=recipe.blocks,
+            photo_url=recipe_photo_url(post.id, recipe_photo_at) if recipe_photo_at else None,
         ),
         image_urls=[image_url(post.id, image_id) for image_id in image_ids],
         reactions=reactions or PostReactions(),
@@ -164,7 +173,24 @@ def publish_meal(
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, _PUBLISH_FAILED)
 
     db.refresh(post)
-    return to_read(post, author, recipe, [image.id for image in images])
+    photo_at = _recipe_photo_versions(db, [recipe.meal_id]).get(recipe.meal_id)
+    return to_read(post, author, recipe, [image.id for image in images], None, photo_at)
+
+
+def _recipe_photo_versions(db: Session, recipe_ids: list[UUID]) -> dict[UUID, datetime]:
+    """When each recipe's photo last changed, for recipes that have one.
+
+    Only the timestamp is read; it versions the photo URL so a replaced photo
+    is fetched again instead of coming from the browser cache.
+    """
+    if not recipe_ids:
+        return {}
+    rows = db.execute(
+        select(RecipeImage.recipe_id, RecipeImage.updated_at).where(
+            RecipeImage.recipe_id.in_(recipe_ids)
+        )
+    ).all()
+    return dict(rows)
 
 
 def _image_ids_by_post(db: Session, post_ids: list[int]) -> dict[int, list[int]]:
@@ -241,8 +267,16 @@ def _feed_page(
     post_ids = [post.id for post, _, _ in rows]
     image_ids = _image_ids_by_post(db, post_ids)
     reactions = _reactions_by_post(db, post_ids, viewer.id)
+    photo_versions = _recipe_photo_versions(db, list({recipe.meal_id for _, _, recipe in rows}))
     items = [
-        to_read(post, author, recipe, image_ids.get(post.id, []), reactions.get(post.id))
+        to_read(
+            post,
+            author,
+            recipe,
+            image_ids.get(post.id, []),
+            reactions.get(post.id),
+            photo_versions.get(recipe.meal_id),
+        )
         for post, author, recipe in rows
     ]
     return MealFeedPage(
@@ -303,6 +337,19 @@ def count_my_posts(db: Session, user: User) -> MealPostCount:
         select(func.count()).select_from(MealPost).where(MealPost.author_user_id == user.id)
     )
     return MealPostCount(count=count)
+
+
+def get_recipe_photo_or_404(db: Session, post_id: int) -> RecipeImage:
+    """The photo of the recipe a post shares.
+
+    Anyone who can see the post can see this photo, even when the recipe
+    itself is private; sharing it in a post is the author's choice.
+    """
+    post = _post_or_404(db, post_id)
+    image = db.get(RecipeImage, post.recipe_id)
+    if image is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Photo not found")
+    return image
 
 
 def get_image_or_404(db: Session, post_id: int, image_id: int) -> MealImage:
@@ -405,7 +452,8 @@ def update_meal_post(
         image.id for image in added_images
     ]
     reactions = _reactions_by_post(db, [post.id], current_user.id).get(post.id)
-    return to_read(post, current_user, recipe, final_image_ids, reactions)
+    photo_at = _recipe_photo_versions(db, [recipe.meal_id]).get(recipe.meal_id)
+    return to_read(post, current_user, recipe, final_image_ids, reactions, photo_at)
 
 
 def delete_meal_post(db: Session, current_user: User, post_id: int) -> None:

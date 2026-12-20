@@ -101,6 +101,32 @@ def count_my_posts(
 
 
 @router.get(
+    "/{post_id}/recipe-photo",
+    response_class=Response,
+    responses={200: {"content": {"image/*": {}}}},
+)
+def get_post_recipe_photo(
+    post_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return the photo of the recipe a post shares.
+
+    The URL in the feed carries a version, so the photo can be cached for a
+    long time and a replaced photo still shows up.
+    """
+    image = meal_post_service.get_recipe_photo_or_404(db, post_id)
+    return Response(
+        content=image.image_data,
+        media_type=image.mime_type,
+        headers={
+            "Cache-Control": _IMAGE_CACHE_CONTROL,
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get(
     "/{post_id}/images/{image_id}",
     response_class=Response,
     responses={200: {"content": {"image/*": {}}}},

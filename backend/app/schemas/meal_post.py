@@ -47,6 +47,8 @@ class PostRecipe(BaseModel):
     ingredients: list[PostRecipeIngredient]
     required_appliances: list[str]
     blocks: list[dict[str, Any]]
+    # The recipe's own cover photo, served through the post; null if it has none.
+    photo_url: str | None = None
 
 
 class PostReactions(BaseModel):
