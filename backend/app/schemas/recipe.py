@@ -17,10 +17,43 @@ from app.models.recipe import RecipeStatus
 from app.schemas.recipe_ai import RecipeBlock, RecipeIngredient, RecipeTag
 
 
-# Quick filters of the generation form (UI-05). Diet filters map to recipe tags, so the
-# backend can check them; meal filters only steer the AI.
-DietFilter = Literal["vegan", "vegetarian", "gluten_free", "dairy_free"]
-MealFilter = Literal["meat", "stew", "soup", "bread_pastry", "dessert"]
+# Quick filters of the generation form (UI-05). Diet filters are the diets of the Diets
+# page (DietType); the backend checks the ones that map to a recipe tag, the AI follows
+# the rest. Meal filters only steer the AI.
+DietFilter = Literal[
+    "vegan",
+    "vegetarian",
+    "gluten_free",
+    "dairy_free",
+    "pescatarian",
+    "flexitarian",
+    "mediterranean",
+    "ketogenic",
+    "low_carb",
+    "high_carb",
+    "low_fat",
+    "high_protein",
+    "paleo",
+    "whole30",
+    "whole_foods",
+    "dash",
+    "anti_inflammatory",
+    "low_fodmap",
+]
+MealFilter = Literal[
+    "meat",
+    "stew",
+    "soup",
+    "bread_pastry",
+    "dessert",
+    "breakfast",
+    "light",
+    "salad",
+    "snack",
+    "olive_oil",
+    "pasta_rice",
+    "side_dish",
+]
 
 
 class RecipeGenerateRequest(BaseModel):

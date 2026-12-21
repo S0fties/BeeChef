@@ -3,6 +3,7 @@ import { useActiveHousehold } from '../context/HouseHoldContext.js'
 import {
   BookOpen,
   Check,
+  ChevronDown,
   Clock,
   GitFork,
   Heart,
@@ -18,6 +19,7 @@ import {
 import {
   COOKING_TIME_OPTIONS,
   DIET_FILTER_OPTIONS,
+  DIET_FILTERS_SHOWN,
   MEAL_FILTER_OPTIONS,
   RECIPE_TAG_OPTIONS,
   addFavoriteMeal,
@@ -107,6 +109,15 @@ function RecipeGeneratorPage() {
 
   // Generation form (UI-05). Coming back to the page shows the last request's options.
   const [diets, setDiets] = useState(() => lastRequest?.diets ?? [])
+  const [showAllDiets, setShowAllDiets] = useState(false)
+  // Collapsed, the list keeps the first few diets plus any other diet that is ticked,
+  // so a choice never disappears from view.
+  const visibleDiets = showAllDiets
+    ? DIET_FILTER_OPTIONS
+    : DIET_FILTER_OPTIONS.filter(
+        (option, index) => index < DIET_FILTERS_SHOWN || diets.includes(option.value),
+      )
+  const hiddenDietCount = DIET_FILTER_OPTIONS.length - visibleDiets.length
   const [mealTypes, setMealTypes] = useState(() => lastRequest?.meal_types ?? [])
   // AI may suggest a few items to buy
   const [allowMissing, setAllowMissing] = useState(
@@ -120,7 +131,6 @@ function RecipeGeneratorPage() {
   const [cookingTime, setCookingTime] = useState(() =>
     lastRequest?.max_prep_minutes ? String(lastRequest.max_prep_minutes) : '',
   )
-  const [isPublic, setIsPublic] = useState(() => lastRequest?.is_public ?? false)
 
   // Collections
   const [viewMode, setViewMode] = useState('progress') // 'progress' | 'history' | 'favorites' | 'personal'
@@ -258,7 +268,6 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
         allow_missing_appliances: allowMissingAppliances,
         servings,
         max_prep_minutes: cookingTime ? Number(cookingTime) : null,
-        is_public: isPublic,
       },
       { replaced: hasOpenSuggestions },
     )
@@ -323,7 +332,7 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
     }
   }
 
-  // Swap in a recipe returned by approve / reject / publish / edit.
+  // Swap in a recipe returned by approve / reject / edit.
   const replaceInList = (updated) => {
     setRecipes((prev) =>
       prev.map((item) => (item.meal_id === updated.meal_id ? updated : item)),
@@ -394,13 +403,6 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
         if (editingId === recipe.meal_id) setEditingId(null)
       },
       'Could not reject the recipe.',
-    )
-
-  const handlePublish = (recipe) =>
-    runPending(
-      `publish:${recipe.meal_id}`,
-      async () => replaceInList(await updateRecipe(recipe.meal_id, { is_public: true })),
-      'Could not publish the recipe.',
     )
 
   const handleDelete = (recipe) =>
@@ -529,8 +531,8 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
           <div className="space-y-4 border-t border-[#eef1ea] pt-4">
             <div role="group" aria-label="Diet shortcuts">
               <SectionLabel>Diet shortcuts</SectionLabel>
-              <div className="grid grid-cols-2 gap-x-6 gap-y-2">
-                {DIET_FILTER_OPTIONS.map((option) => (
+              <div id="diet-shortcut-list" className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3">
+                {visibleDiets.map((option) => (
                   <CheckOption
                     key={option.value}
                     label={option.label}
@@ -539,6 +541,21 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
                   />
                 ))}
               </div>
+              {(showAllDiets || hiddenDietCount > 0) && (
+                <button
+                  type="button"
+                  aria-expanded={showAllDiets}
+                  aria-controls="diet-shortcut-list"
+                  onClick={() => setShowAllDiets((open) => !open)}
+                  className="mt-2 inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-semibold text-[#36583b] transition-colors hover:bg-[#edf2e8]"
+                >
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={`h-3.5 w-3.5 transition-transform ${showAllDiets ? 'rotate-180' : ''}`}
+                  />
+                  {showAllDiets ? 'Show less' : 'Show more'}
+                </button>
+              )}
             </div>
 
             <div role="group" aria-label="Meal shortcuts">
@@ -640,16 +657,6 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
           )}
 
           <div className="space-y-3">
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-[#4f5d50]">
-              <input
-                type="checkbox"
-                checked={isPublic}
-                onChange={(e) => setIsPublic(e.target.checked)}
-                className="h-4 w-4 accent-[#36583b]"
-              />
-              Make suggested recipes public
-            </label>
-
             <button
               type="submit"
               disabled={generating || noHousehold}
@@ -846,13 +853,6 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
                     rejecting={pendingIds.has(`reject:${id}`)}
                     onApprove={canDecide ? () => handleApprove(recipe) : undefined}
                     onReject={canDecide ? () => handleReject(recipe) : undefined}
-                    isPublished={Boolean(recipe.is_public)}
-                    publishing={pendingIds.has(`publish:${id}`)}
-                    onPublish={
-                      isOwner && !recipe.is_personal
-                        ? () => handlePublish(recipe)
-                        : undefined
-                    }
                     onEdit={
                       isOwner && recipe.is_personal && viewMode === 'personal'
                         ? () => {
@@ -863,7 +863,9 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
                           ? () => setEditingId(id)
                           : undefined
                     }
-                    onDelete={isOwner ? () => handleDelete(recipe) : undefined}
+                    // A suggestion waiting for a decision is turned down with Reject
+                    // (the AI then avoids it), so it gets no Remove button.
+                    onDelete={isOwner && !canDecide ? () => handleDelete(recipe) : undefined}
                     onUploadPhoto={
                       isOwner ? (file) => handleUploadPhoto(recipe, file) : undefined
                     }

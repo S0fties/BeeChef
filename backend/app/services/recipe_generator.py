@@ -73,8 +73,8 @@ KITCHEN CONTEXT:
 - inventory: what the household has. Each entry has item_id, name, quantity and unit
   (quantity null means "available, amount not tracked").
 - appliances: the cooking appliances and kitchenware the household has.
-- members: the people the meals are for, with allergies, restricted_ingredients and
-  preferred_ingredients.
+- members: the people the meals are for, with allergies, diets, restricted_ingredients
+  and preferred_ingredients.
 
 TASK
 Suggest exactly OPTIONS.count meals (normally {SUGGESTION_COUNT}) the household could cook now.
@@ -108,15 +108,31 @@ RULES
    - If it is true, a meal may also need appliances the household does not have.
    List every appliance the meal needs in required_appliances (not the basic tools).
 5. Allergies are absolute: never use an allergen or anything that contains it.
-   Avoid restricted ingredients. Prefer preferred ingredients when they fit the dish.
+   Members' diets are strict too: every meal must suit the diets of every member (they
+   are also listed in OPTIONS.diets, see rule 6). Avoid restricted ingredients. Prefer preferred ingredients when
+   they fit the dish.
 6. If a WISH is given, follow it as closely as the rules allow.
    Filters in OPTIONS are strict:
-   - diets: every meal must fit ALL of them and carry each of them in its tags
-     (e.g. "vegan" means the meal is vegan and is tagged vegan).
+   - diets: every meal must fit ALL of them. Tag the meal with each one that has an
+     allowed tag (vegan, vegetarian, pescatarian, gluten_free, dairy_free, keto for
+     ketogenic, low_carb, high_protein); e.g. "vegan" means the meal is vegan and is
+     tagged vegan. The others: flexitarian = mostly plant-based, little meat;
+     mediterranean = vegetables, whole grains, olive oil, fish, little red meat;
+     high_carb = mostly grains, fruit and starchy vegetables; low_fat = little fat or
+     oil; paleo = no grains, legumes, dairy or refined sugar; whole30 = no added sugar,
+     grains, legumes, dairy or alcohol; whole_foods = minimally processed foods only;
+     dash = little salt, plenty of vegetables, fruit and whole grains;
+     anti_inflammatory = vegetables, fruit, fish, nuts and olive oil, nothing processed;
+     low_fodmap = no onion, garlic, wheat, legumes or other high-FODMAP foods.
    - meal_types: every meal must be one of these kinds: meat = a dish built around meat
      or poultry; stew = a slow-cooked stew or casserole; soup = a soup; bread_pastry =
-     bread, flatbread or a pastry (savoury or sweet); dessert = a dessert. With several
-     kinds, spread the meals across them.
+     bread, flatbread or a pastry (savoury or sweet); dessert = a dessert; breakfast = a
+     breakfast dish (eggs, menemen, pancakes, things for a breakfast spread); light = a
+     light, low-fat meal that fills without being heavy; salad = a salad, as a main or a
+     side; snack = a small snack or in-between bite; olive_oil = a Turkish olive-oil dish
+     (vegetables cooked in olive oil, served cold); pasta_rice = a pasta, pilaf or
+     grain-based dish; side_dish = a side dish or meze. With several kinds, spread the
+     meals across them.
    - max_prep_minutes: total_prep_minutes of every meal must not exceed it.
    - servings: ingredient amounts are for this many people.
 7. ingredients: list each ingredient ONCE with the total amount for the whole recipe.

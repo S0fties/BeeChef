@@ -178,7 +178,6 @@ const DEFAULT_PAYLOAD = {
   allow_missing_appliances: false,
   servings: 2,
   max_prep_minutes: null,
-  is_public: false,
 }
 
 describe('RecipeGeneratorPage', () => {
@@ -194,6 +193,21 @@ describe('RecipeGeneratorPage', () => {
     expect(screen.queryByText('Filter tags:')).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Add recipe' })).not.toBeInTheDocument()
+    // Suggestions are turned down with Reject: no Remove or Publish, and no public toggle.
+    expect(screen.getByRole('button', { name: 'Reject Chickpea Bowl' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove Chickpea Bowl' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Publish/ })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/public/i)).not.toBeInTheDocument()
+  })
+
+  it('offers Remove, not Reject, on cooked recipes in the history', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('Chickpea Bowl')
+    await user.click(screen.getByRole('tab', { name: 'Recipe history' }))
+
+    expect(await screen.findByRole('button', { name: 'Remove Menemen' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reject Menemen' })).not.toBeInTheDocument()
   })
 
   it('lists household members as unselected toggle buttons', async () => {
@@ -235,6 +249,8 @@ describe('RecipeGeneratorPage', () => {
     await user.click(screen.getByLabelText('Gluten-free'))
     await user.click(screen.getByLabelText('Soup only'))
     await user.click(screen.getByLabelText('Stews'))
+    await user.click(screen.getByLabelText('Breakfast'))
+    await user.click(screen.getByLabelText('Light meals'))
     await user.click(screen.getByLabelText(/Ignore missing ingredients/))
     await user.click(screen.getByLabelText(/Ignore missing appliances/))
     await user.click(screen.getByRole('button', { name: 'More servings' }))
@@ -248,11 +264,47 @@ describe('RecipeGeneratorPage', () => {
         ...DEFAULT_PAYLOAD,
         member_ids: [2],
         diets: ['vegan', 'gluten_free'],
-        meal_types: ['soup', 'stew'],
+        meal_types: ['soup', 'stew', 'breakfast', 'light'],
         allow_missing_ingredients: true,
         allow_missing_appliances: true,
         servings: 4,
         max_prep_minutes: 30,
+      })
+    })
+  })
+
+  it('shows six diet shortcuts and the rest of the profile diets on demand', async () => {
+    const user = userEvent.setup()
+    recipesApi.generateRecipe.mockResolvedValue([SOUP])
+    renderPage()
+    await screen.findByText('Chickpea Bowl')
+
+    expect(screen.getByLabelText('Ketogenic')).toBeInTheDocument()
+    expect(screen.getByLabelText('Mediterranean')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Pescatarian')).not.toBeInTheDocument()
+
+    const toggle = screen.getByRole('button', { name: 'Show more' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await user.click(toggle)
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+    await user.click(screen.getByLabelText('Pescatarian'))
+    await user.click(screen.getByLabelText('Low FODMAP'))
+
+    // Collapsing keeps the ticked diets in view.
+    await user.click(screen.getByRole('button', { name: 'Show less' }))
+    expect(screen.getByLabelText('Pescatarian')).toBeChecked()
+    expect(screen.getByLabelText('Low FODMAP')).toBeChecked()
+    expect(screen.queryByLabelText('Paleo')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Regenerate recipes/ }))
+    await waitFor(() => {
+      expect(recipesApi.generateRecipe).toHaveBeenCalledWith({
+        ...DEFAULT_PAYLOAD,
+        diets: ['pescatarian', 'low_fodmap'],
       })
     })
   })

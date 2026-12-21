@@ -11,6 +11,7 @@ import pytest
 from app.main import app
 from app.core.config import settings
 from app.models import Household, HouseholdMember
+from app.models.diet import DietType, UserDiet
 from app.models.item import Item, ItemType
 from app.models.preferences import (
     PrefLevel,
@@ -233,8 +234,11 @@ def test_generate_recipe_loads_selected_members_preferences(
             UserAllergyLabel(user_id=friend_id, label="tree nuts"),
             UserItemPreference(user_id=friend_id, item_id=cilantro, pref=PrefLevel.RESTRICTED),
             UserItemPreference(user_id=friend_id, item_id=basil, pref=PrefLevel.PREFERRED),
+            UserDiet(user_id=friend_id, diet_type=int(DietType.VEGAN)),
+            UserDiet(user_id=friend_id, diet_type=int(DietType.MEDITERRANEAN)),
             # The owner is not selected, so this must never reach the generator.
             UserItemPreference(user_id=owner_id, item_id=mushrooms, pref=PrefLevel.RESTRICTED),
+            UserDiet(user_id=owner_id, diet_type=int(DietType.PALEO)),
         ]
     )
     db_session.commit()
@@ -258,7 +262,39 @@ def test_generate_recipe_loads_selected_members_preferences(
     assert member["allergies"] == ["shrimp", "tree nuts"]
     assert member["restricted_ingredients"] == ["cilantro"]
     assert member["preferred_ingredients"] == ["basil"]
-    assert "mushrooms" not in str(prefs)
+    assert member["diets"] == ["mediterranean", "vegan"]
+    # Saved diets count as diet filters too. The fake recipe is tagged vegan and
+    # Mediterranean has no tag (only the AI follows it), so the recipe is kept.
+    assert prefs["diets"] == ["mediterranean", "vegan"]
+    assert "mushrooms" not in str(prefs) and "paleo" not in str(prefs)
+
+
+def test_generate_drops_meals_that_break_a_selected_members_saved_diet(
+    client, db_session, install_generator
+):
+    owner_id, headers = register_and_login(client, email="dietowner@example.com")
+    friend_id, _ = register_and_login(client, email="glutenfree@example.com")
+    household_id = _make_household(db_session, owner_id, friend_id)
+    db_session.add(UserDiet(user_id=friend_id, diet_type=int(DietType.GLUTEN_FREE)))
+    db_session.commit()
+    # The fake recipe is tagged vegan, not gluten-free.
+    install_generator(FakeRecipeGenerator(result=[_make_structured_recipe()]))
+
+    for_friend = client.post(
+        "/api/recipes/generate",
+        headers=headers,
+        json={"household_id": household_id, "member_ids": [friend_id]},
+    )
+    assert for_friend.status_code == 422
+    assert "is not gluten-free" in for_friend.json()["detail"]
+
+    # Without the friend selected, the same meal is fine.
+    for_owner = client.post(
+        "/api/recipes/generate",
+        headers=headers,
+        json={"household_id": household_id, "member_ids": [owner_id]},
+    )
+    assert for_owner.status_code == 201, for_owner.text
 
 
 def test_generate_recipe_with_empty_member_ids_sends_no_preferences(
@@ -603,6 +639,44 @@ def test_generate_drops_suggestions_that_break_diet_or_time_filters(client, inst
     assert options["meal_types"] == ["soup"]
     assert options["servings"] == 4
     assert options["max_prep_minutes"] == 30
+
+
+def test_generate_accepts_the_extra_meal_filters(client, install_generator):
+    _, headers = register_and_login(client, email="mealfilters@example.com")
+    fake = install_generator(FakeRecipeGenerator(result=[_make_structured_recipe()]))
+    extra = ["breakfast", "light", "salad", "snack", "olive_oil", "pasta_rice", "side_dish"]
+
+    res = client.post("/api/recipes/generate", headers=headers, json={"meal_types": extra})
+    assert res.status_code == 201, res.text
+    assert fake.calls[-1]["preferences"]["meal_types"] == extra
+
+    unknown = client.post(
+        "/api/recipes/generate", headers=headers, json={"meal_types": ["brunch"]}
+    )
+    assert unknown.status_code == 400  # request validation errors are 400 in this app
+
+
+def test_generate_checks_tagged_diets_and_leaves_the_others_to_the_ai(
+    client, install_generator
+):
+    _, headers = register_and_login(client, email="alldiets@example.com")
+    # The fake recipe is tagged vegan, quick and high_protein.
+    install_generator(FakeRecipeGenerator(result=[_make_structured_recipe()]))
+
+    # Checked first: a kept recipe would be skipped next time as "suggested recently".
+    not_keto = client.post(
+        "/api/recipes/generate", headers=headers, json={"diets": ["ketogenic"]}
+    )
+    assert not_keto.status_code == 422
+    assert "is not ketogenic" in not_keto.json()["detail"]
+
+    # Vegan fits pescatarian; paleo and low_fodmap have no tag, so they are not checked.
+    ok = client.post(
+        "/api/recipes/generate",
+        headers=headers,
+        json={"diets": ["pescatarian", "high_protein", "paleo", "low_fodmap"]},
+    )
+    assert ok.status_code == 201, ok.text
 
 
 def test_generate_keeps_recipes_needing_missing_appliances_only_when_allowed(
