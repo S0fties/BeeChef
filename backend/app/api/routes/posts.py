@@ -7,13 +7,24 @@ from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile,
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.rate_limit import user_rate_limit
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.meal_post import MealFeedPage, MealPostDescription, MealPostRead
+from app.schemas.meal_post import (
+    MealFeedPage,
+    MealPostCount,
+    MealPostDescription,
+    MealPostRead,
+    PostReactions,
+    ReactionUpdate,
+)
 from app.services import meal_post_service
 from app.services.image_moderator import ImageModerator, get_image_moderator
 
 router = APIRouter(prefix="/api/v1/posts", tags=["posts"])
+
+# Likes and dislikes share one budget per user, so toggling cannot get around it.
+_react_rate_limit = Depends(user_rate_limit("posts_react", max_requests=60, window_seconds=60))
 
 # Each photo id is immutable once created (editing only adds new photo ids or removes old ones).
 _IMAGE_CACHE_CONTROL = "private, max-age=86400, immutable"
@@ -55,7 +66,64 @@ def list_global_feed(
     current_user: User = Depends(get_current_user),
 ):
     """Global Feed: meals published by all users, newest first."""
-    return meal_post_service.list_global_feed(db, limit, before_id)
+    return meal_post_service.list_global_feed(db, current_user, limit, before_id)
+
+
+@router.get("/friends", response_model=MealFeedPage)
+def list_friends_feed(
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    before_id: Annotated[int | None, Query(gt=0)] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Friends Feed: meals by the user's accepted friends, newest first."""
+    return meal_post_service.list_friends_feed(db, current_user, limit, before_id)
+
+
+@router.get("/mine", response_model=MealFeedPage)
+def list_my_posts(
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    before_id: Annotated[int | None, Query(gt=0)] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The user's own posts, newest first. They are not shown in the feeds."""
+    return meal_post_service.list_my_posts(db, current_user, limit, before_id)
+
+
+@router.get("/mine/count", response_model=MealPostCount)
+def count_my_posts(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Number of posts the user has published."""
+    return meal_post_service.count_my_posts(db, current_user)
+
+
+@router.get(
+    "/{post_id}/recipe-photo",
+    response_class=Response,
+    responses={200: {"content": {"image/*": {}}}},
+)
+def get_post_recipe_photo(
+    post_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return the photo of the recipe a post shares.
+
+    The URL in the feed carries a version, so the photo can be cached for a
+    long time and a replaced photo still shows up.
+    """
+    image = meal_post_service.get_recipe_photo_or_404(db, post_id)
+    return Response(
+        content=image.image_data,
+        media_type=image.mime_type,
+        headers={
+            "Cache-Control": _IMAGE_CACHE_CONTROL,
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get(
@@ -113,3 +181,32 @@ def delete_meal_post(
     """Delete one of the current user's posts and its photos."""
     meal_post_service.delete_meal_post(db, current_user, post_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put(
+    "/{post_id}/reaction",
+    response_model=PostReactions,
+    dependencies=[_react_rate_limit],
+)
+def set_reaction(
+    post_id: int,
+    payload: ReactionUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Like or dislike a post. Sending the other reaction switches it."""
+    return meal_post_service.set_reaction(db, current_user, post_id, payload.reaction)
+
+
+@router.delete(
+    "/{post_id}/reaction",
+    response_model=PostReactions,
+    dependencies=[_react_rate_limit],
+)
+def remove_reaction(
+    post_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Take back your like or dislike."""
+    return meal_post_service.remove_reaction(db, current_user, post_id)

@@ -5,8 +5,8 @@ import { toRecipeCardData } from './recipeAdapter.js'
 // The shared RecipeCard marks ingredients and appliances as "In stock",
 // "Missing" or "Pantry staple" from the owner's kitchen. In the feed those
 // notes would describe someone else's kitchen, so they are dropped here.
-// Recipes don't carry a photo, so the post's first photo can be passed as
-// the card cover.
+// coverUrl is the recipe's own photo, when it has one; post photos are never
+// used in its place.
 export function toSharedRecipeCardData(recipe, coverUrl = null) {
   const card = toRecipeCardData(recipe)
   return {

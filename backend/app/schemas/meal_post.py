@@ -4,9 +4,10 @@ from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.models.meal_post import DESCRIPTION_MAX_LENGTH
+from app.models.meal_post_reaction import ReactionType
 
 MealPostDescription = Annotated[
     str,
@@ -46,6 +47,20 @@ class PostRecipe(BaseModel):
     ingredients: list[PostRecipeIngredient]
     required_appliances: list[str]
     blocks: list[dict[str, Any]]
+    # The recipe's own cover photo, served through the post; null if it has none.
+    photo_url: str | None = None
+
+
+class PostReactions(BaseModel):
+    """Like and dislike counts of a post, and the viewer's own reaction."""
+
+    like_count: int = 0
+    dislike_count: int = 0
+    my_reaction: ReactionType | None = None
+
+
+class ReactionUpdate(BaseModel):
+    reaction: ReactionType
 
 
 class MealPostRead(BaseModel):
@@ -55,6 +70,11 @@ class MealPostRead(BaseModel):
     author: MealPostAuthor
     recipe: PostRecipe
     image_urls: list[str]
+    reactions: PostReactions = Field(default_factory=PostReactions)
+
+
+class MealPostCount(BaseModel):
+    count: int
 
 
 class MealFeedPage(BaseModel):

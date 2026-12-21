@@ -7,7 +7,7 @@ import { fetchFavoriteRecipes, fetchRecipes } from '../src/api/recipes.js'
 import { api } from '../src/services/api'
 
 vi.mock('../src/services/api', () => ({
-  api: { publishMealPost: vi.fn() },
+  api: { publishMealPost: vi.fn(), fetchImage: vi.fn() },
 }))
 
 // Only the network calls are faked; helpers such as formatTagLabel stay real.
@@ -72,6 +72,53 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+describe('PublishMealDialog recipe photo', () => {
+  const cakePhoto = '/api/recipes/r-cake/photo?v=5'
+
+  beforeEach(() => {
+    fetchFavoriteRecipes.mockResolvedValue([{ ...favoriteCake, image_url: cakePhoto }])
+    api.fetchImage.mockResolvedValue(new Blob(['cake']))
+  })
+
+  it('shows the chosen recipe’s own photo and says it goes on the card', async () => {
+    const user = userEvent.setup()
+    renderDialog()
+
+    await chooseRecipe(user, 'Carrot cake')
+
+    const photo = await screen.findByRole('img', { name: 'Photo of Carrot cake' })
+    expect(photo).toHaveAttribute('src', expect.stringMatching(/^blob:/))
+    expect(api.fetchImage).toHaveBeenCalledWith(cakePhoto)
+    expect(screen.getByText('This photo appears on the recipe card.')).toBeInTheDocument()
+  })
+
+  it('says when the chosen recipe has no photo', async () => {
+    const user = userEvent.setup()
+    renderDialog()
+
+    await chooseRecipe(user, 'Tomato pasta')
+
+    expect(
+      screen.getByText('This recipe has no photo. You can add your own photos below.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /^Photo of/ })).not.toBeInTheDocument()
+  })
+
+  it('does not upload the recipe photo with the post', async () => {
+    const user = userEvent.setup()
+    api.publishMealPost.mockResolvedValue(publishedPost)
+    renderDialog()
+
+    await chooseRecipe(user, 'Carrot cake')
+    await screen.findByRole('img', { name: 'Photo of Carrot cake' })
+    await user.click(publishButton())
+
+    expect(api.publishMealPost).toHaveBeenCalledWith(
+      expect.objectContaining({ recipeId: 'r-cake', images: [] }),
+    )
+  })
 })
 
 describe('PublishMealDialog recipe choice', () => {

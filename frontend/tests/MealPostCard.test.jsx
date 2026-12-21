@@ -50,6 +50,18 @@ const withPhotos = {
 
 const card = () => screen.getByRole('article', { name: 'Tomato pasta' })
 
+// Makes each object URL name the path it was downloaded from, so a test can
+// tell which photo ended up where.
+function namePhotosByPath() {
+  const paths = new WeakMap()
+  api.fetchImage.mockImplementation((path) => {
+    const blob = new Blob([path])
+    paths.set(blob, path)
+    return Promise.resolve(blob)
+  })
+  URL.createObjectURL.mockImplementation((blob) => `blob:${paths.get(blob)}`)
+}
+
 beforeEach(() => {
   vi.resetAllMocks()
   let next = 0
@@ -106,22 +118,43 @@ describe('MealPostCard', () => {
     expect(api.fetchImage).not.toHaveBeenCalled()
   })
 
-  it('shows every photo and uses the first one as the recipe cover', async () => {
+  it('shows every post photo but never uses one as the recipe cover', async () => {
     render(<MealPostCard post={withPhotos} />)
 
+    expect(await screen.findByRole('img', { name: 'Photo 1 of 2' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Photo 2 of 2' })).toBeInTheDocument()
+    // The recipe has no photo of its own, so its card keeps the placeholder.
+    expect(within(card()).getByTestId('recipe-cover-placeholder')).toBeInTheDocument()
+    expect(within(card()).queryByRole('img', { name: 'Tomato pasta' })).not.toBeInTheDocument()
+    expect(api.fetchImage.mock.calls.map(([path]) => path)).toEqual(withPhotos.image_urls)
+  })
+
+  it("uses the recipe's own photo as the card cover", async () => {
+    const recipePhoto = '/api/v1/posts/7/recipe-photo?v=1'
+    namePhotosByPath()
+    render(<MealPostCard post={{ ...withPhotos, recipe: { ...recipe, photo_url: recipePhoto } }} />)
+
+    expect(await within(card()).findByRole('img', { name: 'Tomato pasta' })).toHaveAttribute(
+      'src',
+      `blob:${recipePhoto}`,
+    )
+    // Post photos stay in the gallery.
     expect(await screen.findByRole('img', { name: 'Photo 1 of 2' })).toHaveAttribute(
       'src',
-      'blob:photo-1',
+      `blob:${withPhotos.image_urls[0]}`,
     )
-    expect(screen.getByRole('img', { name: 'Photo 2 of 2' })).toHaveAttribute(
+  })
+
+  it('shows the recipe photo even when the post has no photos of its own', async () => {
+    const recipePhoto = '/api/v1/posts/7/recipe-photo?v=1'
+    namePhotosByPath()
+    render(<MealPostCard post={{ ...basePost, recipe: { ...recipe, photo_url: recipePhoto } }} />)
+
+    expect(await within(card()).findByRole('img', { name: 'Tomato pasta' })).toHaveAttribute(
       'src',
-      'blob:photo-2',
+      `blob:${recipePhoto}`,
     )
-    expect(within(card()).getByRole('img', { name: 'Tomato pasta' })).toHaveAttribute(
-      'src',
-      'blob:photo-1',
-    )
-    expect(api.fetchImage.mock.calls.map(([path]) => path)).toEqual(withPhotos.image_urls)
+    expect(screen.queryByRole('group', { name: 'Photos' })).not.toBeInTheDocument()
   })
 
   it('shows a quiet placeholder for a photo that cannot be loaded', async () => {

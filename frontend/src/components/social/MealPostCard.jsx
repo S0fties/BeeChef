@@ -1,15 +1,33 @@
 import { Pencil, Trash2 } from 'lucide-react'
 import { RecipeCard } from '../recipes'
 import PhotoCarousel from './PhotoCarousel.jsx'
+import PostReactionBar from './PostReactionBar.jsx'
 import { useAuthorizedImages } from '../../hooks/useAuthorizedImages'
 import { toSharedRecipeCardData } from '../../utils/sharedRecipeCard'
 import { formatTimeAgo } from '../../utils/timeAgo'
 
-function MealPostCard({ post, isOwn = false, onEdit, onDelete }) {
+function MealPostCard({
+  post,
+  isOwn = false,
+  onEdit,
+  onDelete,
+  onReact,
+  reactionPending = false,
+  reactionFailed = false,
+}) {
   const { author, recipe } = post
   const fullName = [author.name, author.surname].filter(Boolean).join(' ')
   const initial = (author.name || author.user_name).charAt(0).toUpperCase()
   const photos = useAuthorizedImages(post.image_urls)
+  // The card cover is only ever the recipe's own photo; post photos stay in
+  // the gallery, and a recipe without a photo keeps the card's placeholder.
+  const [recipeCover] = useAuthorizedImages(recipe.photo_url ? [recipe.photo_url] : [])
+
+  // Double tapping a photo only ever likes, as in most photo apps; it never
+  // takes a like back.
+  const likeFromPhoto = () => {
+    if (onReact && post.reactions?.my_reaction !== 'like') onReact(post, 'like')
+  }
 
   return (
     <article aria-label={recipe.title} className="border-b border-[#e9e9df] py-5">
@@ -61,7 +79,9 @@ function MealPostCard({ post, isOwn = false, onEdit, onDelete }) {
         )}
       </header>
 
-      {photos.length > 0 && <PhotoCarousel photos={photos} keys={post.image_urls} />}
+      {photos.length > 0 && (
+        <PhotoCarousel photos={photos} keys={post.image_urls} onDoubleTap={likeFromPhoto} />
+      )}
 
       {post.description && (
         <p className="m-0 mt-3 whitespace-pre-line break-words text-sm leading-relaxed text-[#4e5e4d]">
@@ -72,8 +92,17 @@ function MealPostCard({ post, isOwn = false, onEdit, onDelete }) {
       {/* Read-only in the feed: no favorite, fork or edit actions here. */}
       <RecipeCard
         className="mt-3"
-        recipe={toSharedRecipeCardData(recipe, photos[0]?.src)}
+        recipe={toSharedRecipeCardData(recipe, recipeCover?.src)}
       />
+
+      {onReact && (
+        <PostReactionBar
+          reactions={post.reactions}
+          pending={reactionPending}
+          failed={reactionFailed}
+          onReact={(reaction) => onReact(post, reaction)}
+        />
+      )}
     </article>
   )
 }

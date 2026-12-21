@@ -35,7 +35,7 @@ function Profile({
 
   const stats = [
     { label: 'Friends', count: counts.friends, to: '/friends' },
-    { label: 'Shares', count: counts.shares, to: '/social' },
+    { label: 'Shares', count: counts.shares, to: '/profile/posts' },
     { label: 'Houses', count: counts.houses, to: '/household' },
   ]
 
@@ -186,9 +186,10 @@ function ProfilePage() {
 
     Promise.allSettled([
       typeof api.listFriends === 'function' ? api.listFriends() : Promise.resolve([]),
-      typeof api.listMealPosts === 'function'
-        ? api.listMealPosts({ limit: 100 })
-        : Promise.resolve({ items: [] }),
+      // Counted on the server, so every post is included, not just one feed page.
+      typeof api.countMyMealPosts === 'function'
+        ? api.countMyMealPosts()
+        : Promise.resolve({ count: 0 }),
       typeof api.listHouseholds === 'function' ? api.listHouseholds() : Promise.resolve([]),
     ]).then(([friendsRes, postsRes, housesRes]) => {
       if (!active) return
@@ -203,14 +204,8 @@ function ProfilePage() {
           ? housesRes.value.length
           : 0
 
-      let sharesCount = 0
-      if (postsRes.status === 'fulfilled' && Array.isArray(postsRes.value?.items)) {
-        sharesCount = postsRes.value.items.filter(
-          (post) =>
-            (user?.id != null && post.author?.id === user.id) ||
-            (user?.user_name && post.author?.user_name === user.user_name),
-        ).length
-      }
+      const sharesCount =
+        postsRes.status === 'fulfilled' ? postsRes.value?.count ?? 0 : 0
 
       setCounts({
         friends: friendsCount,

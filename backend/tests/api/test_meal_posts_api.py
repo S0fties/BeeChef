@@ -114,6 +114,8 @@ def test_post_carries_the_shareable_part_of_the_recipe(client, maya, recipe):
         "ingredients": [{"name": "tomato", "quantity": 3.0, "unit": "piece"}],
         "required_appliances": ["stove"],
         "blocks": recipe.blocks,
+        # This recipe has no cover photo.
+        "photo_url": None,
     }
 
 

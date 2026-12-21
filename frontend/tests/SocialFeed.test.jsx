@@ -9,6 +9,7 @@ import { api } from '../src/services/api'
 vi.mock('../src/services/api', () => ({
   api: {
     listMealPosts: vi.fn(),
+    listFriendsMealPosts: vi.fn(),
     fetchImage: vi.fn(),
     publishMealPost: vi.fn(),
     listFriendRequests: vi.fn(),
@@ -69,6 +70,7 @@ beforeEach(() => {
   api.listFriendRequests.mockResolvedValue([])
   api.listSentFriendRequests.mockResolvedValue([])
   api.listFriends.mockResolvedValue([])
+  api.listFriendsMealPosts.mockResolvedValue(page([]))
 })
 
 describe('SocialPage global feed', () => {
@@ -179,7 +181,7 @@ describe('SocialPage global feed', () => {
     expect(await within(globalPanel()).findByRole('article', { name: 'One' })).toBeInTheDocument()
   })
 
-  it('keeps the friends feed empty and does not reload the global feed when switching back', async () => {
+  it('does not reload the global feed when switching back from Friends', async () => {
     const user = userEvent.setup()
     api.listMealPosts.mockResolvedValue(page([makePost(1, 'Menemen')]))
 
@@ -187,7 +189,7 @@ describe('SocialPage global feed', () => {
     await within(globalPanel()).findByRole('article', { name: 'Menemen' })
 
     await user.click(screen.getByRole('tab', { name: 'Friends' }))
-    expect(screen.getByRole('tabpanel', { name: 'friends feed' })).toBeEmptyDOMElement()
+    expect(screen.getByRole('tabpanel', { name: 'friends feed' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('tab', { name: 'Global' }))
     expect(within(globalPanel()).getByRole('article', { name: 'Menemen' })).toBeInTheDocument()
@@ -223,7 +225,8 @@ describe('SocialPage sharing a meal', () => {
     expect(fetchRecipes).not.toHaveBeenCalled()
   })
 
-  it('puts the published meal at the top of the feed and confirms it', async () => {
+  // Your own posts are not in the feeds; publishing points you to My posts.
+  it('confirms the meal with a link to your posts and leaves the feed as it is', async () => {
     const user = userEvent.setup()
     api.listMealPosts.mockResolvedValue(page([makePost(1, 'Older meal')]))
     api.publishMealPost.mockResolvedValue(makePost(2, 'Menemen'))
@@ -232,39 +235,15 @@ describe('SocialPage sharing a meal', () => {
 
     await publishFromDialog(user)
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Your meal was published.')
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent('Your meal was published.')
+    expect(within(status).getByRole('link', { name: 'See your posts' })).toHaveAttribute(
+      'href',
+      '/profile/posts',
+    )
     expect(screen.queryByRole('dialog', { name: 'Share a meal' })).not.toBeInTheDocument()
-    expect(postTitles()).toEqual(['Menemen', 'Older meal'])
+    expect(postTitles()).toEqual(['Older meal'])
     expect(api.listMealPosts).toHaveBeenCalledTimes(1)
-  })
-
-  it('replaces the empty state with the first published meal', async () => {
-    const user = userEvent.setup()
-    api.listMealPosts.mockResolvedValue(page([]))
-    api.publishMealPost.mockResolvedValue(makePost(1, 'Menemen'))
-    renderPage()
-    await within(globalPanel()).findByText('No meals shared yet')
-
-    await publishFromDialog(user)
-
-    expect(await within(globalPanel()).findByRole('article', { name: 'Menemen' })).toBeInTheDocument()
-    expect(within(globalPanel()).queryByText('No meals shared yet')).not.toBeInTheDocument()
-  })
-
-  it('reloads a feed that had failed once a meal is published', async () => {
-    const user = userEvent.setup()
-    api.listMealPosts
-      .mockRejectedValueOnce(new Error('Network down'))
-      .mockResolvedValueOnce(page([makePost(5, 'Menemen'), makePost(4, 'Older meal')]))
-    api.publishMealPost.mockResolvedValue(makePost(5, 'Menemen'))
-    renderPage()
-    await within(globalPanel()).findByRole('alert')
-
-    await publishFromDialog(user)
-
-    expect(await within(globalPanel()).findByRole('article', { name: 'Older meal' })).toBeInTheDocument()
-    expect(postTitles()).toEqual(['Menemen', 'Older meal'])
-    expect(api.listMealPosts).toHaveBeenCalledTimes(2)
   })
 
   it('leaves the feed untouched when the user cancels', async () => {

@@ -77,6 +77,66 @@ describe('feed API', () => {
   })
 })
 
+describe('friends feed API', () => {
+  it('loads the friends feed, with paging when asked', async () => {
+    const page = { items: [], next_before_id: null }
+    fetch.mockResolvedValue(jsonResponse(200, page))
+
+    await expect(api.listFriendsMealPosts()).resolves.toEqual(page)
+    expect(lastCall()).toMatchObject({
+      url: '/api/v1/posts/friends',
+      method: 'GET',
+      headers: { Authorization: 'Bearer test-token' },
+    })
+
+    await api.listFriendsMealPosts({ beforeId: 42 })
+    expect(lastCall().url).toBe('/api/v1/posts/friends?before_id=42')
+  })
+})
+
+describe('my posts API', () => {
+  it('lists the user\'s own posts, with paging when asked', async () => {
+    const page = { items: [], next_before_id: null }
+    fetch.mockResolvedValue(jsonResponse(200, page))
+
+    await expect(api.listMyMealPosts()).resolves.toEqual(page)
+    expect(lastCall().url).toBe('/api/v1/posts/mine')
+
+    await api.listMyMealPosts({ beforeId: 9 })
+    expect(lastCall().url).toBe('/api/v1/posts/mine?before_id=9')
+  })
+
+  it('counts the user\'s own posts', async () => {
+    fetch.mockResolvedValue(jsonResponse(200, { count: 7 }))
+
+    await expect(api.countMyMealPosts()).resolves.toEqual({ count: 7 })
+    expect(lastCall()).toMatchObject({ url: '/api/v1/posts/mine/count', method: 'GET' })
+  })
+})
+
+describe('post reactions API', () => {
+  const summary = { like_count: 1, dislike_count: 0, my_reaction: 'like' }
+
+  it('sets a reaction with PUT', async () => {
+    fetch.mockResolvedValue(jsonResponse(200, summary))
+
+    await expect(api.setPostReaction(7, 'like')).resolves.toEqual(summary)
+
+    const [url, options] = fetch.mock.calls.at(-1)
+    expect(url).toBe('/api/v1/posts/7/reaction')
+    expect(options.method).toBe('PUT')
+    expect(JSON.parse(options.body)).toEqual({ reaction: 'like' })
+  })
+
+  it('removes a reaction with DELETE', async () => {
+    fetch.mockResolvedValue(jsonResponse(200, { ...summary, like_count: 0, my_reaction: null }))
+
+    await api.removePostReaction(7)
+
+    expect(lastCall()).toMatchObject({ url: '/api/v1/posts/7/reaction', method: 'DELETE' })
+  })
+})
+
 describe('publishing a meal', () => {
   const created = { id: 9, description: null }
   const recipeId = '6f1c1c1e-1111-4a4a-9b9b-000000000001'

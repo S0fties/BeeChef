@@ -81,16 +81,18 @@ def test_feed_lists_newest_posts_first(client, db_session, maya, omar_headers):
     assert feed_ids(get_feed(client, omar_headers)) == [third.id, second.id, first.id]
 
 
-def test_feed_includes_every_user_and_the_authors_own_posts(
+def test_feed_includes_every_other_user_but_not_the_viewer(
     client, db_session, maya, omar_headers
 ):
     maya_id, maya_headers, maya_recipe = maya
-    lina_id, _ = register_and_login(client, email="lina@example.com")
+    lina_id, lina_headers = register_and_login(client, email="lina@example.com")
     maya_post = add_meal_post(db_session, maya_id, maya_recipe.meal_id)
     lina_post = add_meal_post(db_session, lina_id, add_recipe(db_session, lina_id).meal_id)
 
-    for headers in (omar_headers, maya_headers):
-        assert feed_ids(get_feed(client, headers)) == [lina_post.id, maya_post.id]
+    # Your own posts live on the My posts page, not in the feeds.
+    assert feed_ids(get_feed(client, omar_headers)) == [lina_post.id, maya_post.id]
+    assert feed_ids(get_feed(client, maya_headers)) == [lina_post.id]
+    assert feed_ids(get_feed(client, lina_headers)) == [maya_post.id]
 
 
 def test_empty_feed(client, omar_headers):
