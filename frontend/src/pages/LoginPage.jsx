@@ -12,6 +12,10 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import GrowPanel from '../components/house/GrowPanel'
+import {
+  USERNAME_MAX_LENGTH,
+  USERNAME_MIN_LENGTH,
+} from '../utils/accountRules.js'
 
 const inputClass =
   'w-full rounded-xl border border-[#253b2d]/25 bg-white px-3.5 py-2.5 text-sm text-[#253b2d] outline-none transition-colors focus:border-[#253b2d]'
@@ -123,6 +127,14 @@ function AuthPanelForm({ initialMode, login, register }) {
   const submit = async (e) => {
     e.preventDefault()
     setError('')
+    // Registration rules match the backend.
+    if (!isLogin) {
+      const userName = form.user_name.trim()
+      if (userName.length < USERNAME_MIN_LENGTH || userName.length > USERNAME_MAX_LENGTH) {
+        setError(`Username must be ${USERNAME_MIN_LENGTH}-${USERNAME_MAX_LENGTH} characters long.`)
+        return
+      }
+    }
     setSubmitting(true)
     try {
       if (isLogin) await login(form.email, form.password)
@@ -171,7 +183,7 @@ function AuthPanelForm({ initialMode, login, register }) {
             placeholder="Username"
             value={form.user_name}
             onChange={update('user_name')}
-            maxLength={20}
+            maxLength={USERNAME_MAX_LENGTH}
             autoComplete="username"
             required
           />
