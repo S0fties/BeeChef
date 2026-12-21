@@ -6,7 +6,6 @@ import {
   Pencil,
   Plus,
   Receipt,
-  RefreshCw,
   Search,
 } from 'lucide-react'
 import {
@@ -86,7 +85,6 @@ function InventoryPage() {
   const {
     activeHousehold,
     addHousehold,
-    reload: reloadHouseholds,
     loading: householdsLoading,
     error: householdsError,
     setSwitchLocked,
@@ -98,7 +96,6 @@ function InventoryPage() {
   // Which household the current `entries` belong to. While it differs from the
   // active household, the inventory of the newly selected house is loading.
   const [loadedHouseholdId, setLoadedHouseholdId] = useState(null)
-  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
   const [newHouseholdName, setNewHouseholdName] = useState('')
   const [creatingHousehold, setCreatingHousehold] = useState(false)
@@ -118,7 +115,6 @@ function InventoryPage() {
 
   const loading =
     householdsLoading ||
-    refreshing ||
     (activeHouseholdId !== null && loadedHouseholdId !== activeHouseholdId)
 
   const loadInventory = useCallback(async (householdId) => {
@@ -154,15 +150,6 @@ function InventoryPage() {
       active = false
     }
   }, [activeHouseholdId])
-
-  const handleRefresh = async () => {
-    setRefreshing(true)
-    try {
-      await Promise.all([reloadHouseholds(), loadInventory(activeHouseholdId)])
-    } finally {
-      setRefreshing(false)
-    }
-  }
 
   useEffect(() => {
     setSwitchLocked(isEditMode)
@@ -296,15 +283,6 @@ function InventoryPage() {
 
         {!isEditMode && (
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={handleRefresh}
-              aria-label="Refresh inventory"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#d8dfd2] bg-white px-3.5 py-2.5 text-xs font-semibold text-[#36583b] transition-colors hover:bg-[#f2f5ee]"
-            >
-              <RefreshCw className="h-4 w-4" />
-              <span>Refresh</span>
-            </button>
             <button
               type="button"
               onClick={() => setIsScanOpen(true)}
