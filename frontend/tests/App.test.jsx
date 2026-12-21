@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -159,7 +159,7 @@ describe('App authentication', () => {
   it('redirects a logged-out visitor to the login page', async () => {
     renderApp('/inventory', { authenticated: false })
 
-    expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Log in' })).toBeInTheDocument()
     expect(api.me).not.toHaveBeenCalled() // no token, so no request
   })
 
@@ -183,7 +183,7 @@ describe('App authentication', () => {
     api.me.mockRejectedValue(new ApiError(401, 'Invalid or expired token'))
     renderApp('/inventory', { authenticated: false })
 
-    expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Log in' })).toBeInTheDocument()
     expect(localStorage.getItem('access_token')).toBeNull()
   })
 
@@ -193,9 +193,11 @@ describe('App authentication', () => {
     api.me.mockResolvedValue(testUser)
     renderApp('/profile', { authenticated: false })
 
-    await user.type(await screen.findByPlaceholderText('Email'), 'chef@example.com')
-    await user.type(screen.getByPlaceholderText('Password'), 'correct-horse-battery')
-    await user.click(screen.getByRole('button', { name: 'Log in' }))
+    await user.click(await screen.findByRole('button', { name: 'Log in' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Log in' })
+    await user.type(within(dialog).getByPlaceholderText('Email'), 'chef@example.com')
+    await user.type(within(dialog).getByPlaceholderText('Password'), 'correct-horse-battery')
+    await user.click(within(dialog).getByRole('button', { name: 'Log in' }))
 
     expect(
       await screen.findByRole('heading', { name: 'Recipe Generator' }),
@@ -212,9 +214,11 @@ describe('App authentication', () => {
     api.login.mockRejectedValue(new ApiError(401, 'Incorrect email or password'))
     renderApp('/profile', { authenticated: false })
 
-    await user.type(await screen.findByPlaceholderText('Email'), 'chef@example.com')
-    await user.type(screen.getByPlaceholderText('Password'), 'wrong-password')
-    await user.click(screen.getByRole('button', { name: 'Log in' }))
+    await user.click(await screen.findByRole('button', { name: 'Log in' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Log in' })
+    await user.type(within(dialog).getByPlaceholderText('Email'), 'chef@example.com')
+    await user.type(within(dialog).getByPlaceholderText('Password'), 'wrong-password')
+    await user.click(within(dialog).getByRole('button', { name: 'Log in' }))
 
     expect(await screen.findByText('Incorrect email or password')).toBeInTheDocument()
     expect(localStorage.getItem('access_token')).toBeNull()
@@ -227,13 +231,15 @@ describe('App authentication', () => {
     api.me.mockResolvedValue(testUser)
     renderApp('/login', { authenticated: false })
 
-    await user.click(await screen.findByRole('button', { name: 'Need an account? Register' }))
-    await user.type(screen.getByPlaceholderText('Name'), 'Bee')
-    await user.type(screen.getByPlaceholderText('Surname'), 'Chef')
-    await user.type(screen.getByPlaceholderText('Username'), 'beechef')
-    await user.type(screen.getByPlaceholderText('Email'), 'chef@example.com')
-    await user.type(screen.getByPlaceholderText('Password'), 'correct-horse-battery')
-    await user.click(screen.getByRole('button', { name: 'Register' }))
+    await user.click(await screen.findByRole('button', { name: 'Log in' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Log in' })
+    await user.click(within(dialog).getByRole('button', { name: 'Need an account? Register' }))
+    await user.type(within(dialog).getByPlaceholderText('Name'), 'Bee')
+    await user.type(within(dialog).getByPlaceholderText('Surname'), 'Chef')
+    await user.type(within(dialog).getByPlaceholderText('Username'), 'beechef')
+    await user.type(within(dialog).getByPlaceholderText('Email'), 'chef@example.com')
+    await user.type(within(dialog).getByPlaceholderText('Password'), 'correct-horse-battery')
+    await user.click(within(dialog).getByRole('button', { name: 'Register' }))
 
     expect(
       await screen.findByRole('heading', { name: 'Recipe Generator' }),
@@ -256,13 +262,15 @@ describe('App authentication', () => {
     api.register.mockRejectedValue(new ApiError(400, 'Email already registered'))
     renderApp('/login', { authenticated: false })
 
-    await user.click(await screen.findByRole('button', { name: 'Need an account? Register' }))
-    await user.type(screen.getByPlaceholderText('Name'), 'Bee')
-    await user.type(screen.getByPlaceholderText('Surname'), 'Chef')
-    await user.type(screen.getByPlaceholderText('Username'), 'beechef')
-    await user.type(screen.getByPlaceholderText('Email'), 'chef@example.com')
-    await user.type(screen.getByPlaceholderText('Password'), 'correct-horse-battery')
-    await user.click(screen.getByRole('button', { name: 'Register' }))
+    await user.click(await screen.findByRole('button', { name: 'Log in' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Log in' })
+    await user.click(within(dialog).getByRole('button', { name: 'Need an account? Register' }))
+    await user.type(within(dialog).getByPlaceholderText('Name'), 'Bee')
+    await user.type(within(dialog).getByPlaceholderText('Surname'), 'Chef')
+    await user.type(within(dialog).getByPlaceholderText('Username'), 'beechef')
+    await user.type(within(dialog).getByPlaceholderText('Email'), 'chef@example.com')
+    await user.type(within(dialog).getByPlaceholderText('Password'), 'correct-horse-battery')
+    await user.click(within(dialog).getByRole('button', { name: 'Register' }))
 
     expect(await screen.findByText('Email already registered')).toBeInTheDocument()
     expect(api.login).not.toHaveBeenCalled()
@@ -278,7 +286,7 @@ describe('App authentication', () => {
 
     await user.click(screen.getByRole('button', { name: 'Log out' }))
 
-    expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Log in' })).toBeInTheDocument()
     expect(localStorage.getItem('access_token')).toBeNull()
   })
 })
