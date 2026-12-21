@@ -10,6 +10,13 @@ class Settings(BaseSettings):
     # --- APP ---
     ENVIRONMENT: str = "development"
     RATE_LIMIT_ENABLED: bool = True
+    SEED_ON_STARTUP: bool = True
+
+    # --- DATABASE POOL ---
+    DB_POOL_SIZE: int = 8
+    DB_MAX_OVERFLOW: int = 12
+    DB_POOL_TIMEOUT: int = 30
+    DB_POOL_RECYCLE: int = 1800
 
     # --- SECURITY ---
     SECRET_KEY: str 

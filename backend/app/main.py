@@ -50,13 +50,14 @@ async def _purge_receipts_periodically():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    db = SessionLocal()
-    try:
-        seed_items_catalog(db)
-    except Exception as exc:
-        logger.warning("Skipping automatic catalog seeding on startup: %s", exc)
-    finally:
-        db.close()
+    if settings.SEED_ON_STARTUP:
+        db = SessionLocal()
+        try:
+            seed_items_catalog(db)
+        except Exception as exc:
+            logger.warning("Skipping automatic catalog seeding on startup: %s", exc)
+        finally:
+            db.close()
     purge_task = asyncio.create_task(_purge_receipts_periodically())
     yield
     purge_task.cancel()

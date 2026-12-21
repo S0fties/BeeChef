@@ -33,3 +33,6 @@ yarn-error.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+# --- Performance Test Artifacts ---
+backend/tests/performance/perf_users.json
