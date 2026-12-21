@@ -506,11 +506,18 @@ describe('RecipeGeneratorPage', () => {
     await user.type(screen.getByLabelText('Recipe title'), 'Homemade Lentil Soup')
     await user.clear(screen.getByLabelText('Prep time (minutes)'))
     await user.type(screen.getByLabelText('Prep time (minutes)'), '35')
-    await user.selectOptions(screen.getByLabelText('Ingredient 1'), '501')
+    await user.type(screen.getByRole('combobox', { name: 'Ingredient 1' }), 'lent')
+    await user.click(await screen.findByRole('option', { name: 'Red lentils' }))
+    expect(screen.getByLabelText('Quantity 1')).toHaveFocus()
     await user.type(screen.getByLabelText('Instruction for step 1'), 'Simmer until tender.')
     await user.selectOptions(screen.getByLabelText('Action for step 1'), 'boil')
     await user.selectOptions(screen.getByLabelText('Add appliance'), '601')
-    await user.selectOptions(screen.getByLabelText('Add ingredient to step 1'), 'Red lentils')
+    await user.click(
+      within(screen.getByRole('group', { name: 'Ingredients used in step 1' })).getByRole(
+        'button',
+        { name: 'Red lentils' },
+      ),
+    )
     await user.click(screen.getByRole('radio', { name: /Share with Home/ }))
     await user.click(within(form).getByRole('button', { name: 'Save recipe' }))
 
@@ -548,6 +555,75 @@ describe('RecipeGeneratorPage', () => {
       expect.objectContaining({ statuses: ['approved'] }),
     )
     expect(screen.getByText('Your recipe was saved to My recipes.')).toBeInTheDocument()
+  })
+
+  it('saves steps without a description and adds ingredient rows from the keyboard', async () => {
+    const user = userEvent.setup()
+    recipesApi.createPersonalRecipe.mockResolvedValue(
+      suggestion('66666666-6666-6666-6666-666666666666', 'Quick Lentils', {
+        suggestion_group_id: null,
+        is_personal: true,
+      }),
+    )
+    renderPage()
+    await screen.findByText('Chickpea Bowl')
+    await user.click(screen.getByRole('tab', { name: 'My recipes' }))
+    await user.click(screen.getByRole('button', { name: 'Add recipe' }))
+
+    const form = await screen.findByRole('form', { name: 'Create personal recipe' })
+    await user.type(screen.getByLabelText('Recipe title'), 'Quick Lentils')
+    await user.type(screen.getByLabelText('Prep time (minutes)'), '20')
+
+    // Arrow keys and Enter pick a suggestion; Enter in the amount opens the next row.
+    await user.type(screen.getByRole('combobox', { name: 'Ingredient 1' }), 'lent')
+    await user.keyboard('{ArrowDown}{ArrowUp}{Enter}')
+    expect(screen.getByRole('combobox', { name: 'Ingredient 1' })).toHaveValue('Red lentils')
+    await user.type(screen.getByLabelText('Quantity 1'), '2{Enter}')
+    expect(screen.getByRole('combobox', { name: 'Ingredient 2' })).toHaveFocus()
+
+    // A typed name that is not picked from the list is not saved.
+    await user.type(screen.getByRole('combobox', { name: 'Ingredient 2' }), 'unicorn dust')
+    await user.selectOptions(screen.getByLabelText('Action for step 1'), 'boil')
+    await user.click(
+      within(screen.getByRole('group', { name: 'Ingredients used in step 1' })).getByRole(
+        'button',
+        { name: 'Red lentils' },
+      ),
+    )
+    expect(screen.getByLabelText('Instruction for step 1')).toHaveAttribute(
+      'placeholder',
+      'Optional. Saved as "Boil red lentils." if left empty.',
+    )
+    await user.click(within(form).getByRole('button', { name: 'Save recipe' }))
+    expect(await within(form).findByRole('alert')).toHaveTextContent(
+      'Choose "unicorn dust" from the ingredient suggestions.',
+    )
+    expect(recipesApi.createPersonalRecipe).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Remove ingredient 2' }))
+    // An untouched extra step is skipped instead of blocking the save.
+    await user.click(within(form).getByRole('button', { name: 'Add step' }))
+    await user.click(within(form).getByRole('button', { name: 'Save recipe' }))
+
+    await waitFor(() => {
+      expect(recipesApi.createPersonalRecipe).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ingredients: [expect.objectContaining({ item_id: 501, quantity: 2 })],
+          blocks: [
+            expect.objectContaining({
+              steps: [
+                expect.objectContaining({
+                  step_order: 1,
+                  action: 'boil',
+                  target_ingredients: ['Red lentils'],
+                  instruction_text: 'Boil red lentils.',
+                }),
+              ],
+            }),
+          ],
+        }),
+      )
+    })
   })
 
   it('"Cook again" copies a cooked recipe into "In progress"', async () => {

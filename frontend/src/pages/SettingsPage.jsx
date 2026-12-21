@@ -2,6 +2,10 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, KeyRound, LogOut, UserRound } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import {
+  USERNAME_MAX_LENGTH,
+  USERNAME_MIN_LENGTH,
+} from '../utils/accountRules.js'
 
 function SettingsPage() {
   const { user, logout, changePassword, changeUsername } = useAuth()
@@ -29,6 +33,12 @@ function SettingsPage() {
 
     if (!trimmed) {
       setUsernameError('Please enter a username.')
+      return
+    }
+    if (trimmed.length < USERNAME_MIN_LENGTH || trimmed.length > USERNAME_MAX_LENGTH) {
+      setUsernameError(
+        `Username must be ${USERNAME_MIN_LENGTH}-${USERNAME_MAX_LENGTH} characters long.`,
+      )
       return
     }
     if (trimmed === user?.user_name) {
@@ -195,6 +205,7 @@ function SettingsPage() {
                 id="settings-username"
                 type="text"
                 required
+                maxLength={USERNAME_MAX_LENGTH}
                 value={newUsername}
                 onChange={(e) => {
                   setNewUsername(e.target.value)

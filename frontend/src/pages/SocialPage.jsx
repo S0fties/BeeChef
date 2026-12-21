@@ -67,6 +67,7 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
   const [sentRequestsError, setSentRequestsError] = useState('')
   const [friendsError, setFriendsError] = useState('')
   const requestsLoadId = useRef(0)
+  const pendingRequestCount = receivedRequests.length
 
   useEffect(() => {
     let active = true
@@ -374,13 +375,22 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
             </button>
           ))}
         </div>
+        {/* Pending requests are shown here too, so they are noticed before the friends list is opened. */}
         <button
           type="button"
           onClick={openFriendsList}
-          className="my-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#36583b] transition hover:bg-[#f1f3ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#36583b]"
-          aria-label="My friends"
+          className="relative my-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#36583b] transition hover:bg-[#f1f3ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#36583b]"
+          aria-label={`My friends${pendingRequestCount ? ` (${pendingRequestCount} friend request${pendingRequestCount === 1 ? '' : 's'})` : ''}`}
         >
           <UsersRound aria-hidden="true" size={21} strokeWidth={1.9} />
+          {pendingRequestCount > 0 && (
+            <span
+              aria-hidden="true"
+              className="absolute right-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#b94332] px-1 text-[10px] font-bold leading-none text-white"
+            >
+              {pendingRequestCount > 99 ? '99+' : pendingRequestCount}
+            </span>
+          )}
         </button>
       </div>
 
@@ -422,7 +432,7 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
           friends={friends}
           loading={friendsLoading}
           error={friendsError}
-          requestCount={receivedRequests.length}
+          requestCount={pendingRequestCount}
           removingFriendId={removingFriendId}
           onClose={() => (onCloseFriends ? onCloseFriends() : setIsFriendsListOpen(false))}
           onOpenRequests={openRequests}
