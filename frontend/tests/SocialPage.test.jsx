@@ -39,7 +39,7 @@ beforeEach(() => {
 })
 
 const openFriendsList = async (user) => {
-  await user.click(screen.getByRole('button', { name: 'My friends' }))
+  await user.click(screen.getByRole('button', { name: /^My friends/ }))
   return screen.getByRole('region', { name: 'Friends list' })
 }
 
@@ -297,6 +297,37 @@ describe('SocialPage', () => {
     })
     await user.click(screen.getByRole('button', { name: 'Close friend requests' }))
     expect(screen.getByText('@maya')).toBeInTheDocument()
+  })
+
+  it('shows the pending request count on the friends button before the list is opened', async () => {
+    const user = userEvent.setup()
+    api.listFriendRequests.mockResolvedValue([
+      { id: 8, user_id: 14, user_name: 'maya', name: 'Maya', surname: 'Chef', status: 'pending' },
+      { id: 9, user_id: 15, user_name: 'omar', name: 'Omar', surname: 'Cook', status: 'pending' },
+    ])
+    api.declineFriendRequest.mockResolvedValue({ id: 8, status: 'declined' })
+    render(<SocialPage />)
+
+    const friendsButton = await screen.findByRole('button', {
+      name: 'My friends (2 friend requests)',
+    })
+    expect(friendsButton).toHaveTextContent('2')
+
+    const dialog = await openRequestsDialog(user)
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Decline request from @maya' }),
+    )
+
+    expect(
+      await screen.findByRole('button', { name: 'My friends (1 friend request)' }),
+    ).toHaveTextContent('1')
+  })
+
+  it('shows no request count on the friends button without pending requests', async () => {
+    render(<SocialPage />)
+
+    await waitFor(() => expect(api.listFriendRequests).toHaveBeenCalled())
+    expect(screen.getByRole('button', { name: 'My friends' })).toHaveTextContent('')
   })
 
   it('shows friend request loading and empty states', async () => {

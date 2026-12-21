@@ -162,7 +162,7 @@ describe('SocialPage friends feed stays in step with friendships', () => {
     const panel = await openFriendsTab(user)
     await within(panel).findByRole('article', { name: 'Friend meal' })
 
-    await user.click(screen.getByRole('button', { name: 'My friends' }))
+    await user.click(screen.getByRole('button', { name: /^My friends/ }))
     const list = screen.getByRole('region', { name: 'Friends list' })
     await user.click(await within(list).findByRole('button', { name: 'Remove @cook2 from friends' }))
     await user.click(within(list).getByRole('button', { name: 'Yes, remove' }))
@@ -183,7 +183,7 @@ describe('SocialPage friends feed stays in step with friendships', () => {
     renderPage()
     await within(await openFriendsTab(user)).findByText('No posts from your friends yet')
 
-    await user.click(screen.getByRole('button', { name: 'My friends' }))
+    await user.click(screen.getByRole('button', { name: /^My friends/ }))
     const list = screen.getByRole('region', { name: 'Friends list' })
     await user.click(await within(list).findByRole('button', { name: /^Friend requests/ }))
     await user.click(screen.getByRole('button', { name: 'Accept request from @cook2' }))
@@ -199,7 +199,7 @@ describe('SocialPage friends feed stays in step with friendships', () => {
     api.removeFriend.mockResolvedValue(null)
     renderPage()
 
-    await user.click(screen.getByRole('button', { name: 'My friends' }))
+    await user.click(screen.getByRole('button', { name: /^My friends/ }))
     const list = screen.getByRole('region', { name: 'Friends list' })
     await user.click(await within(list).findByRole('button', { name: 'Remove @cook2 from friends' }))
     await user.click(within(list).getByRole('button', { name: 'Yes, remove' }))

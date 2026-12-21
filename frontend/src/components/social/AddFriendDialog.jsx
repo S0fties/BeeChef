@@ -14,9 +14,11 @@ function AddFriendDialog({
   onSendRequest,
   onClose,
 }) {
+  // On phones the dialog sits at the top of the screen, because the on-screen
+  // keyboard covers the bottom half while the username field is focused.
   return (
     <div
-      className="fixed inset-0 z-30 flex items-end justify-center bg-[#17251c]/40 p-0 pb-[env(safe-area-inset-bottom)] backdrop-blur-[2px] sm:items-center sm:p-5"
+      className="fixed inset-0 z-30 flex items-start justify-center bg-[#17251c]/40 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-[2px] sm:items-center sm:p-5"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -25,17 +27,17 @@ function AddFriendDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="add-friend-title"
-        className="max-h-[min(86dvh,720px)] w-full max-w-[480px] overflow-y-auto rounded-t-[28px] bg-white p-5 shadow-2xl sm:rounded-[28px] sm:p-7"
+        className="max-h-[calc(100dvh-1.5rem)] w-full max-w-[480px] overflow-y-auto rounded-[24px] bg-white p-4 shadow-2xl sm:max-h-[min(86dvh,720px)] sm:rounded-[28px] sm:p-7"
       >
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex items-center justify-between gap-4 sm:items-start">
           <div>
             <h2
               id="add-friend-title"
-              className="m-0 text-2xl font-bold text-[#253b2d]"
+              className="m-0 text-lg font-bold text-[#253b2d] sm:text-2xl"
             >
               Add a friend
             </h2>
-            <p className="mb-0 mt-2 text-sm leading-6 text-[#74796e]">
+            <p className="mb-0 mt-2 hidden text-sm leading-6 text-[#74796e] sm:block">
               Search by username and send a friend request.
             </p>
           </div>
@@ -49,10 +51,10 @@ function AddFriendDialog({
           </button>
         </div>
 
-        <form onSubmit={onSearch} className="mt-6">
+        <form onSubmit={onSearch} className="mt-3 sm:mt-6">
           <label
             htmlFor="friend-username"
-            className="mb-2 block text-sm font-semibold text-[#354a39]"
+            className="sr-only sm:not-sr-only sm:mb-2 sm:block sm:text-sm sm:font-semibold sm:text-[#354a39]"
           >
             Username
           </label>
@@ -69,17 +71,21 @@ function AddFriendDialog({
                 type="search"
                 value={username}
                 onChange={onUsernameChange}
-                placeholder="e.g. beechef"
+                placeholder="Search by username"
                 maxLength={30}
                 autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="search"
                 autoFocus
-                className="h-12 min-w-0 flex-1 bg-transparent text-sm text-[#253b2d] outline-none placeholder:text-[#a0a49a]"
+                className="h-11 min-w-0 flex-1 bg-transparent text-sm text-[#253b2d] outline-none placeholder:text-[#a0a49a] sm:h-12"
               />
             </div>
             <button
               type="submit"
               disabled={isSearching}
-              className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#36583b] px-4 text-sm font-semibold text-white transition hover:bg-[#29472f] disabled:cursor-wait disabled:opacity-60"
+              className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#36583b] px-4 text-sm font-semibold text-white transition hover:bg-[#29472f] disabled:cursor-wait disabled:opacity-60 sm:h-12"
             >
               {isSearching ? (
                 <LoaderCircle
