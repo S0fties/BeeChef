@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ImagePlus, LoaderCircle, X } from 'lucide-react'
 import { fetchFavoriteRecipes, fetchRecipes } from '../../api/recipes.js'
+import { useAuthorizedImages } from '../../hooks/useAuthorizedImages'
 import { api } from '../../services/api'
 
 // Same limits as the backend, so most mistakes are caught before uploading.
@@ -33,6 +34,31 @@ function shareableRecipes(own, favorites) {
   return choices
 }
 
+// Tells the user what the recipe card will show: the recipe's own photo, or
+// none. That photo is not uploaded with the post; the post links to it.
+function RecipePhotoNote({ recipe }) {
+  const [photo] = useAuthorizedImages(recipe.image_url ? [recipe.image_url] : [])
+
+  if (!recipe.image_url) {
+    return (
+      <p className="m-0 mt-2 text-xs text-[#74796e]">
+        This recipe has no photo. You can add your own photos below.
+      </p>
+    )
+  }
+
+  return (
+    <div className="mt-2 flex items-center gap-3 rounded-2xl bg-[#f4f8f1] p-2">
+      <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-[#edf2e8]">
+        {photo?.src && (
+          <img src={photo.src} alt={`Photo of ${recipe.title}`} className="h-full w-full object-cover" />
+        )}
+      </div>
+      <p className="m-0 text-xs text-[#536453]">This photo appears on the recipe card.</p>
+    </div>
+  )
+}
+
 function PublishMealDialog({ onClose, onPublished }) {
   const [recipes, setRecipes] = useState([])
   const [recipesLoading, setRecipesLoading] = useState(true)
@@ -44,6 +70,7 @@ function PublishMealDialog({ onClose, onPublished }) {
   const [publishing, setPublishing] = useState(false)
   const previewUrls = useRef(new Set())
 
+  const selectedRecipe = recipes.find((recipe) => recipe.meal_id === recipeId) ?? null
   const canPublish =
     recipes.length > 0 && !recipesLoading && !recipesError && !publishing
 
@@ -247,6 +274,7 @@ function PublishMealDialog({ onClose, onPublished }) {
                 ))}
               </div>
             )}
+            {selectedRecipe && <RecipePhotoNote recipe={selectedRecipe} />}
           </div>
 
           <div>

@@ -19,6 +19,9 @@ function MealPostCard({
   const fullName = [author.name, author.surname].filter(Boolean).join(' ')
   const initial = (author.name || author.user_name).charAt(0).toUpperCase()
   const photos = useAuthorizedImages(post.image_urls)
+  // The card cover is only ever the recipe's own photo; post photos stay in
+  // the gallery, and a recipe without a photo keeps the card's placeholder.
+  const [recipeCover] = useAuthorizedImages(recipe.photo_url ? [recipe.photo_url] : [])
 
   return (
     <article aria-label={recipe.title} className="border-b border-[#e9e9df] py-5">
@@ -81,7 +84,7 @@ function MealPostCard({
       {/* Read-only in the feed: no favorite, fork or edit actions here. */}
       <RecipeCard
         className="mt-3"
-        recipe={toSharedRecipeCardData(recipe, photos[0]?.src)}
+        recipe={toSharedRecipeCardData(recipe, recipeCover?.src)}
       />
 
       {onReact && (
