@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ImagePlus, LoaderCircle, X } from 'lucide-react'
 import { useAuthorizedImages } from '../../hooks/useAuthorizedImages'
+import { PHOTO_MAX_COUNT, PHOTO_TYPES, usePhotoDrafts } from '../../hooks/usePhotoDrafts'
+import { prepareForUpload } from '../../utils/imageProcessing'
+import PhotoDraftGrid from './PhotoDraftGrid.jsx'
 import { api } from '../../services/api'
 
 const DESCRIPTION_MAX = 500
-const PHOTO_MAX_COUNT = 4
-const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
-const PHOTO_MAX_BYTES = 10 * 1024 * 1024
 const UPDATE_ERROR = 'Could not update the post. Please try again.'
 
 const inputClass =
@@ -20,10 +20,10 @@ function parseImageId(url) {
 function EditMealPostDialog({ post, onClose, onUpdated }) {
   const [description, setDescription] = useState(post.description ?? '')
   const [removedUrls, setRemovedUrls] = useState(() => new Set())
-  const [newPhotos, setNewPhotos] = useState([])
+  const drafts = usePhotoDrafts()
+  const newPhotos = drafts.photos
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const previewUrls = useRef(new Set())
   const authorizedExisting = useAuthorizedImages(post.image_urls)
 
   const keptExisting = post.image_urls
@@ -35,11 +35,6 @@ function EditMealPostDialog({ post, onClose, onUpdated }) {
     .filter((item) => !removedUrls.has(item.url))
 
   const totalPhotoCount = keptExisting.length + newPhotos.length
-
-  useEffect(() => {
-    const urls = previewUrls.current
-    return () => urls.forEach((url) => URL.revokeObjectURL(url))
-  }, [])
 
   useEffect(() => {
     if (saving) return undefined
@@ -55,29 +50,7 @@ function EditMealPostDialog({ post, onClose, onUpdated }) {
     event.target.value = ''
     if (files.length === 0) return
 
-    let message = ''
-    const valid = files.filter((file) => {
-      if (!PHOTO_TYPES.includes(file.type)) {
-        message = 'Choose JPEG, PNG or WebP photos.'
-        return false
-      }
-      if (file.size > PHOTO_MAX_BYTES) {
-        message = 'Each photo must be 10 MB or smaller.'
-        return false
-      }
-      return true
-    })
-
-    const room = PHOTO_MAX_COUNT - totalPhotoCount
-    if (valid.length > room) message = `You can add up to ${PHOTO_MAX_COUNT} photos.`
-    const added = valid.slice(0, Math.max(room, 0)).map((file) => {
-      const url = URL.createObjectURL(file)
-      previewUrls.current.add(url)
-      return { file, url }
-    })
-
-    setError(message)
-    if (added.length > 0) setNewPhotos((current) => [...current, ...added])
+    setError(drafts.add(files, PHOTO_MAX_COUNT - totalPhotoCount))
   }
 
   const removeExistingPhoto = (url) => {
@@ -90,10 +63,7 @@ function EditMealPostDialog({ post, onClose, onUpdated }) {
   }
 
   const removeNewPhoto = (index) => {
-    const { url } = newPhotos[index]
-    URL.revokeObjectURL(url)
-    previewUrls.current.delete(url)
-    setNewPhotos((current) => current.filter((_, position) => position !== index))
+    drafts.remove(index)
     setError('')
   }
 
@@ -107,7 +77,7 @@ function EditMealPostDialog({ post, onClose, onUpdated }) {
       const updated = await api.updateMealPost(post.id, {
         description: description.trim(),
         removeImageIds: Array.from(removedUrls).map(parseImageId),
-        images: newPhotos.map((photo) => photo.file),
+        images: await Promise.all(newPhotos.map((photo) => prepareForUpload(photo.file))),
       })
       onUpdated(updated)
     } catch (updateError) {
@@ -201,30 +171,15 @@ function EditMealPostDialog({ post, onClose, onUpdated }) {
               </div>
             ))}
 
-            {newPhotos.map((photo, index) => {
-              const displayIndex = keptExisting.length + index + 1
-              return (
-                <div
-                  key={photo.url}
-                  className="relative aspect-square overflow-hidden rounded-xl border border-[#eef1ea] bg-[#f4f7ef]"
-                >
-                  <img
-                    src={photo.url}
-                    alt={`Photo ${displayIndex} preview`}
-                    className="h-full w-full object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removeNewPhoto(index)}
-                    disabled={saving}
-                    aria-label={`Remove photo ${displayIndex}`}
-                    className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-[#a33d2c] shadow-sm transition hover:bg-white disabled:opacity-50"
-                  >
-                    <X aria-hidden="true" size={14} />
-                  </button>
-                </div>
-              )
-            })}
+            {/* Photos already on the post can only be removed; new ones can also be edited. */}
+            <PhotoDraftGrid
+              photos={newPhotos}
+              offset={keptExisting.length}
+              disabled={saving}
+              onRemove={removeNewPhoto}
+              onMove={drafts.move}
+              onReplace={drafts.replace}
+            />
 
             {totalPhotoCount < PHOTO_MAX_COUNT && (
               <label

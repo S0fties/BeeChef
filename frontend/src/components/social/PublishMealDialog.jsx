@@ -1,15 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ImagePlus, LoaderCircle, X } from 'lucide-react'
 import { fetchFavoriteRecipes, fetchRecipes } from '../../api/recipes.js'
 import { useAuthorizedImages } from '../../hooks/useAuthorizedImages'
+import { PHOTO_MAX_COUNT, PHOTO_TYPES, usePhotoDrafts } from '../../hooks/usePhotoDrafts'
+import { prepareForUpload } from '../../utils/imageProcessing'
+import PhotoDraftGrid from './PhotoDraftGrid.jsx'
 import { api } from '../../services/api'
 
 // Same limits as the backend, so most mistakes are caught before uploading.
 const DESCRIPTION_MAX = 500
-const PHOTO_MAX_COUNT = 4
-const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
-const PHOTO_MAX_BYTES = 10 * 1024 * 1024
 const PUBLISH_ERROR = 'Could not publish the meal. Please try again.'
 const RECIPES_ERROR = 'Could not load your recipes.'
 
@@ -65,10 +65,10 @@ function PublishMealDialog({ onClose, onPublished }) {
   const [recipesError, setRecipesError] = useState('')
   const [recipeId, setRecipeId] = useState(null)
   const [description, setDescription] = useState('')
-  const [photos, setPhotos] = useState([])
+  const drafts = usePhotoDrafts()
+  const { photos } = drafts
   const [error, setError] = useState('')
   const [publishing, setPublishing] = useState(false)
-  const previewUrls = useRef(new Set())
 
   const selectedRecipe = recipes.find((recipe) => recipe.meal_id === recipeId) ?? null
   const canPublish =
@@ -92,11 +92,6 @@ function PublishMealDialog({ onClose, onPublished }) {
   }, [])
 
   useEffect(() => {
-    const urls = previewUrls.current
-    return () => urls.forEach((url) => URL.revokeObjectURL(url))
-  }, [])
-
-  useEffect(() => {
     if (publishing) return undefined
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') onClose()
@@ -111,36 +106,11 @@ function PublishMealDialog({ onClose, onPublished }) {
     event.target.value = ''
     if (files.length === 0) return
 
-    let message = ''
-    const valid = files.filter((file) => {
-      if (!PHOTO_TYPES.includes(file.type)) {
-        message = 'Choose JPEG, PNG or WebP photos.'
-        return false
-      }
-      if (file.size > PHOTO_MAX_BYTES) {
-        message = 'Each photo must be 10 MB or smaller.'
-        return false
-      }
-      return true
-    })
-
-    const room = PHOTO_MAX_COUNT - photos.length
-    if (valid.length > room) message = `You can add up to ${PHOTO_MAX_COUNT} photos.`
-    const added = valid.slice(0, room).map((file) => {
-      const url = URL.createObjectURL(file)
-      previewUrls.current.add(url)
-      return { file, url }
-    })
-
-    setError(message)
-    if (added.length > 0) setPhotos([...photos, ...added])
+    setError(drafts.add(files, PHOTO_MAX_COUNT - photos.length))
   }
 
   const removePhoto = (index) => {
-    const { url } = photos[index]
-    URL.revokeObjectURL(url)
-    previewUrls.current.delete(url)
-    setPhotos(photos.filter((_, position) => position !== index))
+    drafts.remove(index)
     setError('')
   }
 
@@ -155,10 +125,12 @@ function PublishMealDialog({ onClose, onPublished }) {
     setError('')
     setPublishing(true)
     try {
+      // Photos are scaled down here rather than when picked, so previews show at once.
+      const images = await Promise.all(photos.map((photo) => prepareForUpload(photo.file)))
       const post = await api.publishMealPost({
         recipeId,
         description: description.trim(),
-        images: photos.map((photo) => photo.file),
+        images,
       })
       onPublished(post)
     } catch (publishError) {
@@ -302,27 +274,13 @@ function PublishMealDialog({ onClose, onPublished }) {
           </div>
 
           <div className="grid grid-cols-4 gap-2">
-            {photos.map((photo, index) => (
-              <div
-                key={photo.url}
-                className="relative aspect-square overflow-hidden rounded-xl border border-[#eef1ea] bg-[#f4f7ef]"
-              >
-                <img
-                  src={photo.url}
-                  alt={`Photo ${index + 1} preview`}
-                  className="h-full w-full object-cover"
-                />
-                <button
-                  type="button"
-                  onClick={() => removePhoto(index)}
-                  disabled={publishing}
-                  aria-label={`Remove photo ${index + 1}`}
-                  className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-[#a33d2c] shadow-sm transition hover:bg-white disabled:opacity-50"
-                >
-                  <X aria-hidden="true" size={14} />
-                </button>
-              </div>
-            ))}
+            <PhotoDraftGrid
+              photos={photos}
+              disabled={publishing}
+              onRemove={removePhoto}
+              onMove={drafts.move}
+              onReplace={drafts.replace}
+            />
             {photos.length < PHOTO_MAX_COUNT && (
               <label
                 htmlFor="meal-photos"
