@@ -3,3 +3,18 @@
 @theme {
   --font-sans: "Segoe UI", sans-serif;
 }
+
+/*
+ * iOS Safari zooms the page into any focused field whose text is smaller than
+ * 16px, and the page stays zoomed after the keyboard closes. On touch devices
+ * fields use at least 16px so they can be typed into without zooming; pinch
+ * zoom stays available. This rule is outside Tailwind's layers, so it wins over
+ * utilities such as text-sm.
+ */
+@media (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
