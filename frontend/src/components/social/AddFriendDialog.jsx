@@ -1,5 +1,5 @@
 import { LoaderCircle, Search, X } from 'lucide-react'
-import SocialAvatar from './SocialAvatar.jsx'
+import PersonLink from './PersonLink.jsx'
 
 function AddFriendDialog({
   username,
@@ -131,15 +131,7 @@ function AddFriendDialog({
                 key={user.id}
                 className="flex items-center gap-3 rounded-2xl border border-[#eeefe8] p-3"
               >
-                <SocialAvatar person={user} />
-                <div className="min-w-0 flex-1">
-                  <p className="m-0 truncate text-sm font-semibold text-[#2e4433]">
-                    {user.name} {user.surname}
-                  </p>
-                  <p className="m-0 mt-0.5 truncate text-xs text-[#81867c]">
-                    @{user.user_name}
-                  </p>
-                </div>
+                <PersonLink person={user} />
                 <button
                   type="button"
                   disabled={isSent || sendingUserId !== null}

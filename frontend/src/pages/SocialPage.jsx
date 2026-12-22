@@ -5,6 +5,7 @@ import AddFriendDialog from '../components/social/AddFriendDialog.jsx'
 import FriendsPanel from '../components/social/FriendsPanel.jsx'
 import FriendRequestsDialog from '../components/social/FriendRequestsDialog.jsx'
 import MealFeed from '../components/social/MealFeed.jsx'
+import ProfileSheetProvider from '../components/social/ProfileSheetProvider.jsx'
 import PublishMealDialog from '../components/social/PublishMealDialog.jsx'
 import ShareMealPrompt from '../components/social/ShareMealPrompt.jsx'
 import { useMealFeed } from '../hooks/useMealFeed'
@@ -133,7 +134,9 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
     }
 
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
+      // A profile opened from one of these lists lies on top and closes first.
+      const profileOpen = document.querySelector('[data-profile-sheet]')
+      if (event.key === 'Escape' && !profileOpen) {
         if (initialFriendsOpen && isFriendsListOpen && !isAddFriendOpen && !isRequestsOpen && onCloseFriends) {
           onCloseFriends()
           return
@@ -265,6 +268,33 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
     if (friendsFeedOpened) reloadFriendsFeed()
   }
 
+  const addToFriends = ({ id, user_name, name, surname, has_photo }) => {
+    setFriends((previous) => {
+      if (previous.some((friend) => friend.id === id)) return previous
+      return [...previous, { id, user_name, name, surname, has_photo }].sort((first, second) =>
+        first.user_name.localeCompare(second.user_name),
+      )
+    })
+  }
+
+  // A friend request was sent, taken back or answered in someone's profile;
+  // the lists and the badge on this page follow.
+  const handleFriendStatusChange = (person, status) => {
+    setSentUserIds((previous) => {
+      const next = new Set(previous)
+      if (status === 'request_sent') next.add(person.id)
+      else next.delete(person.id)
+      return next
+    })
+    if (status === 'request_sent') return
+    setReceivedRequests((previous) => previous.filter((item) => item.user_id !== person.id))
+    setSentRequests((previous) => previous.filter((item) => item.user_id !== person.id))
+    if (status === 'friends') {
+      addToFriends(person)
+      refreshFriendsFeed()
+    }
+  }
+
   const openFeed = (id) => {
     setActiveFeed(id)
     if (id === 'friends') setFriendsFeedOpened(true)
@@ -312,23 +342,7 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
       if (action === 'accept') {
         await api.acceptFriendRequest(request.id)
         refreshFriendsFeed()
-        setFriends((previous) => {
-          if (previous.some((friend) => friend.id === request.user_id)) {
-            return previous
-          }
-          return [
-            ...previous,
-            {
-              id: request.user_id,
-              user_name: request.user_name,
-              name: request.name,
-              surname: request.surname,
-              has_photo: request.has_photo,
-            },
-          ].sort((first, second) =>
-            first.user_name.localeCompare(second.user_name),
-          )
-        })
+        addToFriends({ ...request, id: request.user_id })
       } else {
         await api.declineFriendRequest(request.id)
       }
@@ -360,138 +374,140 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
   })
 
   return (
-    <section className="mx-auto w-full max-w-[630px]">
-      <div className="sticky top-0 z-20 -mx-6 -mt-12 flex h-14 items-stretch justify-between border-b border-[#e9e9df] bg-white/95 px-2 backdrop-blur-xl max-[520px]:-mx-4 max-[520px]:-mt-8">
-        <div className="flex flex-1 items-stretch" role="tablist" aria-label="Social feed">
-          {feeds.map(({ id, label }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={activeFeed === id}
-              onClick={() => openFeed(id)}
-              className={`relative flex min-w-0 flex-1 items-center justify-center px-4 text-sm font-semibold transition-colors ${
-                activeFeed === id
-                  ? 'text-[#253b2d]'
-                  : 'text-[#92958b] hover:text-[#4e5e4d]'
-              }`}
-            >
-              {label}
-              {activeFeed === id && (
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-x-8 bottom-0 h-[3px] rounded-full bg-[#36583b]"
-                />
-              )}
-            </button>
-          ))}
-        </div>
-        {/* Pending requests are shown here too, so they are noticed before the friends list is opened. */}
-        <button
-          type="button"
-          onClick={openFriendsList}
-          className="relative my-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#36583b] transition hover:bg-[#f1f3ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#36583b]"
-          aria-label={`My friends${pendingRequestCount ? ` (${pendingRequestCount} friend request${pendingRequestCount === 1 ? '' : 's'})` : ''}`}
-        >
-          <UsersRound aria-hidden="true" size={21} strokeWidth={1.9} />
-          {pendingRequestCount > 0 && (
-            <span
-              aria-hidden="true"
-              className="absolute right-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#b94332] px-1 text-[10px] font-bold leading-none text-white"
-            >
-              {pendingRequestCount > 99 ? '99+' : pendingRequestCount}
-            </span>
-          )}
-        </button>
-      </div>
-
-      <div
-        className="min-h-[calc(100dvh-190px)]"
-        role="tabpanel"
-        aria-label={`${activeFeed} feed`}
-      >
-        <ShareMealPrompt onShare={openPublish} />
-        {published && (
-          <p
-            role="status"
-            className="mb-0 mt-3 rounded-xl bg-[#eff5eb] px-4 py-3 text-sm text-[#36583b]"
+    <ProfileSheetProvider onFriendStatusChange={handleFriendStatusChange}>
+      <section className="mx-auto w-full max-w-[630px]">
+        <div className="sticky top-0 z-20 -mx-6 -mt-12 flex h-14 items-stretch justify-between border-b border-[#e9e9df] bg-white/95 px-2 backdrop-blur-xl max-[520px]:-mx-4 max-[520px]:-mt-8">
+          <div className="flex flex-1 items-stretch" role="tablist" aria-label="Social feed">
+            {feeds.map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={activeFeed === id}
+                onClick={() => openFeed(id)}
+                className={`relative flex min-w-0 flex-1 items-center justify-center px-4 text-sm font-semibold transition-colors ${
+                  activeFeed === id
+                    ? 'text-[#253b2d]'
+                    : 'text-[#92958b] hover:text-[#4e5e4d]'
+                }`}
+              >
+                {label}
+                {activeFeed === id && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-8 bottom-0 h-[3px] rounded-full bg-[#36583b]"
+                  />
+                )}
+              </button>
+            ))}
+          </div>
+          {/* Pending requests are shown here too, so they are noticed before the friends list is opened. */}
+          <button
+            type="button"
+            onClick={openFriendsList}
+            className="relative my-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#36583b] transition hover:bg-[#f1f3ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#36583b]"
+            aria-label={`My friends${pendingRequestCount ? ` (${pendingRequestCount} friend request${pendingRequestCount === 1 ? '' : 's'})` : ''}`}
           >
-            Your meal was published.{' '}
-            <Link to="/profile/posts" className="font-semibold underline-offset-2 hover:underline">
-              See your posts
-            </Link>
-          </p>
+            <UsersRound aria-hidden="true" size={21} strokeWidth={1.9} />
+            {pendingRequestCount > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute right-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#b94332] px-1 text-[10px] font-bold leading-none text-white"
+              >
+                {pendingRequestCount > 99 ? '99+' : pendingRequestCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        <div
+          className="min-h-[calc(100dvh-190px)]"
+          role="tabpanel"
+          aria-label={`${activeFeed} feed`}
+        >
+          <ShareMealPrompt onShare={openPublish} />
+          {published && (
+            <p
+              role="status"
+              className="mb-0 mt-3 rounded-xl bg-[#eff5eb] px-4 py-3 text-sm text-[#36583b]"
+            >
+              Your meal was published.{' '}
+              <Link to="/profile/posts" className="font-semibold underline-offset-2 hover:underline">
+                See your posts
+              </Link>
+            </p>
+          )}
+          {activeFeed === 'global' ? (
+            <MealFeed {...feedProps(globalFeed)} />
+          ) : (
+            <MealFeed
+              {...feedProps(friendsFeed)}
+              emptyTitle="No posts from your friends yet"
+              emptyText="Meals shared by your friends will show up here."
+              emptyAction={{ label: 'Find friends', onClick: () => setIsAddFriendOpen(true) }}
+            />
+          )}
+        </div>
+
+        {isPublishOpen && (
+          <PublishMealDialog onClose={closePublish} onPublished={handlePublished} />
         )}
-        {activeFeed === 'global' ? (
-          <MealFeed {...feedProps(globalFeed)} />
-        ) : (
-          <MealFeed
-            {...feedProps(friendsFeed)}
-            emptyTitle="No posts from your friends yet"
-            emptyText="Meals shared by your friends will show up here."
-            emptyAction={{ label: 'Find friends', onClick: () => setIsAddFriendOpen(true) }}
+
+        {isFriendsListOpen && (
+          <FriendsPanel
+            friends={friends}
+            loading={friendsLoading}
+            error={friendsError}
+            requestCount={pendingRequestCount}
+            removingFriendId={removingFriendId}
+            onClose={() => (onCloseFriends ? onCloseFriends() : setIsFriendsListOpen(false))}
+            onOpenRequests={openRequests}
+            onOpenAddFriend={() => setIsAddFriendOpen(true)}
+            onRemoveFriend={handleRemoveFriend}
           />
         )}
-      </div>
 
-      {isPublishOpen && (
-        <PublishMealDialog onClose={closePublish} onPublished={handlePublished} />
-      )}
+        {isAddFriendOpen && (
+          <AddFriendDialog
+            username={username}
+            results={results}
+            sentUserIds={sentUserIds}
+            isSearching={isSearching}
+            sendingUserId={sendingUserId}
+            hasSearched={hasSearched}
+            error={error}
+            success={success}
+            onUsernameChange={(event) => {
+              setUsername(event.target.value)
+              setError('')
+              setSuccess('')
+              setResults([])
+              setHasSearched(false)
+            }}
+            onSearch={handleSearch}
+            onSendRequest={handleSendRequest}
+            onClose={resetAddFriend}
+          />
+        )}
 
-      {isFriendsListOpen && (
-        <FriendsPanel
-          friends={friends}
-          loading={friendsLoading}
-          error={friendsError}
-          requestCount={pendingRequestCount}
-          removingFriendId={removingFriendId}
-          onClose={() => (onCloseFriends ? onCloseFriends() : setIsFriendsListOpen(false))}
-          onOpenRequests={openRequests}
-          onOpenAddFriend={() => setIsAddFriendOpen(true)}
-          onRemoveFriend={handleRemoveFriend}
-        />
-      )}
-
-      {isAddFriendOpen && (
-        <AddFriendDialog
-          username={username}
-          results={results}
-          sentUserIds={sentUserIds}
-          isSearching={isSearching}
-          sendingUserId={sendingUserId}
-          hasSearched={hasSearched}
-          error={error}
-          success={success}
-          onUsernameChange={(event) => {
-            setUsername(event.target.value)
-            setError('')
-            setSuccess('')
-            setResults([])
-            setHasSearched(false)
-          }}
-          onSearch={handleSearch}
-          onSendRequest={handleSendRequest}
-          onClose={resetAddFriend}
-        />
-      )}
-
-      {isRequestsOpen && (
-        <FriendRequestsDialog
-          receivedRequests={receivedRequests}
-          sentRequests={sentRequests}
-          activeTab={activeRequestsTab}
-          loading={requestsLoading}
-          receivedError={requestsError}
-          sentError={sentRequestsError}
-          respondingRequestId={respondingRequestId}
-          cancellingRequestId={cancellingRequestId}
-          onSelectTab={setActiveRequestsTab}
-          onRespond={respondToRequest}
-          onCancelRequest={cancelSentRequest}
-          onClose={closeRequests}
-        />
-      )}
-    </section>
+        {isRequestsOpen && (
+          <FriendRequestsDialog
+            receivedRequests={receivedRequests}
+            sentRequests={sentRequests}
+            activeTab={activeRequestsTab}
+            loading={requestsLoading}
+            receivedError={requestsError}
+            sentError={sentRequestsError}
+            respondingRequestId={respondingRequestId}
+            cancellingRequestId={cancellingRequestId}
+            onSelectTab={setActiveRequestsTab}
+            onRespond={respondToRequest}
+            onCancelRequest={cancelSentRequest}
+            onClose={closeRequests}
+          />
+        )}
+      </section>
+    </ProfileSheetProvider>
   )
 }
 

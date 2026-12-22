@@ -4,6 +4,7 @@ import { ArrowLeft } from 'lucide-react'
 import DeleteMealPostDialog from '../components/social/DeleteMealPostDialog.jsx'
 import EditMealPostDialog from '../components/social/EditMealPostDialog.jsx'
 import MealFeed from '../components/social/MealFeed.jsx'
+import ProfileSheetProvider from '../components/social/ProfileSheetProvider.jsx'
 import PublishMealDialog from '../components/social/PublishMealDialog.jsx'
 import ShareMealPrompt from '../components/social/ShareMealPrompt.jsx'
 import { useMealFeed } from '../hooks/useMealFeed'
@@ -93,69 +94,71 @@ function MyPostsPage() {
   }
 
   return (
-    <section className="mx-auto w-full max-w-[630px]">
-      <div>
-        <Link
-          to="/profile"
-          className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#36583b] hover:underline"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          Back to profile
-        </Link>
-        <h1 className="m-0 text-[clamp(28px,5vw,40px)] font-bold tracking-[-1.2px] text-[#253b2d]">
-          My posts
-        </h1>
-      </div>
+    <ProfileSheetProvider>
+      <section className="mx-auto w-full max-w-[630px]">
+        <div>
+          <Link
+            to="/profile"
+            className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#36583b] hover:underline"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            Back to profile
+          </Link>
+          <h1 className="m-0 text-[clamp(28px,5vw,40px)] font-bold tracking-[-1.2px] text-[#253b2d]">
+            My posts
+          </h1>
+        </div>
 
-      <ShareMealPrompt onShare={openPublish} />
-      {message && (
-        <p
-          role="status"
-          className="mb-0 mt-3 rounded-xl bg-[#eff5eb] px-4 py-3 text-sm text-[#36583b]"
-        >
-          {message}
-        </p>
-      )}
+        <ShareMealPrompt onShare={openPublish} />
+        {message && (
+          <p
+            role="status"
+            className="mb-0 mt-3 rounded-xl bg-[#eff5eb] px-4 py-3 text-sm text-[#36583b]"
+          >
+            {message}
+          </p>
+        )}
 
-      <MealFeed
-        posts={feed.posts}
-        loading={feed.loading}
-        error={feed.error}
-        hasMore={feed.hasMore}
-        loadingMore={feed.loadingMore}
-        loadMoreError={feed.loadMoreError}
-        ownPosts
-        emptyTitle="You haven't shared any meals yet"
-        emptyText="Meals you share will show up here."
-        emptyAction={{ label: 'Share a meal', onClick: openPublish }}
-        onRetry={feed.reload}
-        onLoadMore={feed.loadMore}
-        onEditPost={setEditingPost}
-        onDeletePost={openDelete}
-        onReact={postReactions.react}
-        pendingReactionIds={postReactions.pendingIds}
-        failedReactionPostId={postReactions.failedPostId}
-        onCommentCountChange={feed.changeCommentCount}
-      />
-
-      {isPublishOpen && (
-        <PublishMealDialog onClose={closePublish} onPublished={handlePublished} />
-      )}
-
-      {editingPost && (
-        <EditMealPostDialog post={editingPost} onClose={closeEdit} onUpdated={handleUpdated} />
-      )}
-
-      {deletingPost && (
-        <DeleteMealPostDialog
-          post={deletingPost}
-          deleting={deleting}
-          error={deleteError}
-          onCancel={closeDelete}
-          onConfirm={handleConfirmDelete}
+        <MealFeed
+          posts={feed.posts}
+          loading={feed.loading}
+          error={feed.error}
+          hasMore={feed.hasMore}
+          loadingMore={feed.loadingMore}
+          loadMoreError={feed.loadMoreError}
+          ownPosts
+          emptyTitle="You haven't shared any meals yet"
+          emptyText="Meals you share will show up here."
+          emptyAction={{ label: 'Share a meal', onClick: openPublish }}
+          onRetry={feed.reload}
+          onLoadMore={feed.loadMore}
+          onEditPost={setEditingPost}
+          onDeletePost={openDelete}
+          onReact={postReactions.react}
+          pendingReactionIds={postReactions.pendingIds}
+          failedReactionPostId={postReactions.failedPostId}
+          onCommentCountChange={feed.changeCommentCount}
         />
-      )}
-    </section>
+
+        {isPublishOpen && (
+          <PublishMealDialog onClose={closePublish} onPublished={handlePublished} />
+        )}
+
+        {editingPost && (
+          <EditMealPostDialog post={editingPost} onClose={closeEdit} onUpdated={handleUpdated} />
+        )}
+
+        {deletingPost && (
+          <DeleteMealPostDialog
+            post={deletingPost}
+            deleting={deleting}
+            error={deleteError}
+            onCancel={closeDelete}
+            onConfirm={handleConfirmDelete}
+          />
+        )}
+      </section>
+    </ProfileSheetProvider>
   )
 }
 

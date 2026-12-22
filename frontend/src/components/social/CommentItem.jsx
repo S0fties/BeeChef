@@ -1,21 +1,28 @@
 import { useState } from 'react'
 import { LoaderCircle, Trash2 } from 'lucide-react'
+import ProfileLink from './ProfileLink.jsx'
 import SocialAvatar from './SocialAvatar.jsx'
+import { fullNameOf } from '../../utils/fullName'
 import { formatTimeAgo } from '../../utils/timeAgo'
 
 function CommentItem({ comment, deleting, onDelete }) {
   const [confirming, setConfirming] = useState(false)
   const { author } = comment
-  const fullName = [author.name, author.surname].filter(Boolean).join(' ')
 
   return (
     <li className="flex gap-3 py-3">
-      <SocialAvatar person={author} className="h-9 w-9" />
+      {/* The name next to it is the same link; one is enough for keyboards and screen readers. */}
+      <ProfileLink person={author} className="self-start" tabIndex={-1} aria-hidden="true">
+        <SocialAvatar person={author} className="h-9 w-9" />
+      </ProfileLink>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <p className="m-0 truncate text-sm font-semibold text-[#2e4433]">
-            {fullName || author.user_name}
-          </p>
+          <ProfileLink
+            person={author}
+            className="min-w-0 truncate text-sm font-semibold text-[#2e4433]"
+          >
+            {fullNameOf(author)}
+          </ProfileLink>
           <time
             dateTime={comment.created_at}
             title={new Date(comment.created_at).toLocaleString()}

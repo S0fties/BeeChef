@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
 import { RecipeCard } from '../recipes'
 import CommentsSheet from './CommentsSheet.jsx'
-import SocialAvatar from './SocialAvatar.jsx'
+import PersonLink from './PersonLink.jsx'
 import PhotoCarousel from './PhotoCarousel.jsx'
 import PostReactionBar from './PostReactionBar.jsx'
 import { useAuthorizedImages } from '../../hooks/useAuthorizedImages'
@@ -21,7 +21,6 @@ function MealPostCard({
   onCommentCountChange,
 }) {
   const { author, recipe } = post
-  const fullName = [author.name, author.surname].filter(Boolean).join(' ')
   // Photos further down the feed wait until the reader gets close to them.
   const [cardRef, isNear] = useNearScreen()
   const photos = useAuthorizedImages(post.image_urls, isNear)
@@ -48,13 +47,7 @@ function MealPostCard({
       className="border-b border-[#e9e9df] py-5"
     >
       <header className="flex items-center gap-3">
-        <SocialAvatar person={author} className="h-10 w-10" />
-        <div className="min-w-0 flex-1">
-          <p className="m-0 truncate text-sm font-semibold text-[#2e4433]">
-            {fullName || author.user_name}
-          </p>
-          <p className="m-0 truncate text-xs text-[#81867c]">@{author.user_name}</p>
-        </div>
+        <PersonLink person={author} avatarClassName="h-10 w-10" />
         <time
           dateTime={post.created_at}
           title={new Date(post.created_at).toLocaleString()}

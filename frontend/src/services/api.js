@@ -174,6 +174,11 @@ export const api = {
     { method: "DELETE" },
   ),
 
+  // Anyone's public profile, and the meals they shared (paged like the feeds).
+  getUserProfile: (userId) => request(`/api/v1/users/${userId}`),
+  listUserPosts: (userId, options) =>
+    request(`/api/v1/users/${userId}/posts${feedQuery(options)}`),
+
   // Global Feed, newest first. Pass the previous page's next_before_id as beforeId.
   listMealPosts: (options) => request(`/api/v1/posts${feedQuery(options)}`),
   // Friends Feed: accepted friends' posts and your own, paged like the Global Feed.

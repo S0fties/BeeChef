@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { LoaderCircle, MessageCircle, SendHorizontal, X } from 'lucide-react'
 import CommentItem from './CommentItem.jsx'
-import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
 import { useComments } from '../../hooks/useComments'
+import { useSheet } from '../../hooks/useSheet'
 
 // Same limit as the backend.
 const COMMENT_MAX = 300
@@ -26,26 +26,8 @@ function CommentsSheet({ postId, onCountChange, onClose }) {
   } = useComments(postId, onCountChange)
   const [text, setText] = useState('')
   const listRef = useRef(null)
-  const closeRef = useRef(null)
+  const { sheetRef, closeRef } = useSheet(onClose)
   const body = text.trim()
-
-  useBodyScrollLock(true)
-
-  // The close button gets the focus, not the text box: on a phone that would
-  // open the keyboard over the comments.
-  useEffect(() => {
-    const opener = document.activeElement
-    closeRef.current?.focus({ preventScroll: true })
-    return () => opener?.focus?.({ preventScroll: true })
-  }, [])
-
-  useEffect(() => {
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [onClose])
 
   const handleSubmit = async (event) => {
     event.preventDefault()
@@ -72,6 +54,7 @@ function CommentsSheet({ postId, onCountChange, onClose }) {
       }}
     >
       <section
+        ref={sheetRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="comments-title"
