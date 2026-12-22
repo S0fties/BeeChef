@@ -1,0 +1,14 @@
+version,test,requests,failures,req_per_s,p50_ms,p95_ms,p99_ms,max_ms,backend_cpu_max_pct,backend_mem_max_mib,db_connections_max
+before #113,breakpoint,11163,23,122,17,160,360,30181,99,223,16
+before #113,slow_ai_0_publishers_feed_only,301,0,5,14,25,150,156,13,105,6
+before #113,slow_ai_20_publishers_feed_only,60,0,1,8000,9000,9200,9163,51,229,16
+before #113,slow_ai_30_publishers_feed_only,60,0,1,8000,9500,9600,9642,36,257,16
+current main,load,9777,0,44,6,18,24,80,28,120,6
+current main,load_core,3505,0,16,7,25,110,146,31,121,5
+current main,stress,36224,0,121,19,240,350,640,122,210,16
+current main,spike,11496,0,72,9,35,72,207,88,137,7
+current main,soak,104678,0,58,6,18,25,196,56,143,8
+current main,breakpoint,77678,0,216,1100,2200,2300,2802,127,232,16
+current main,slow_ai_0_publishers_feed_only,297,0,5,19,33,100,105,8,104,6
+current main,slow_ai_20_publishers_feed_only,289,0,5,19,200,410,427,63,225,6
+current main,slow_ai_30_publishers_feed_only,301,0,5,18,160,490,961,99,260,6

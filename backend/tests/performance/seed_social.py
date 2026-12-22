@@ -75,7 +75,7 @@ def _recipe_content(rng: random.Random) -> dict:
     steps = [
         {
             "step_order": order,
-            "action": "cook",
+            "action": "stir",
             "target_ingredients": [name],
             "parameters": {"duration_sec": 300},
             "instruction_text": f"Add the {name}, stir well and cook gently for five minutes.",

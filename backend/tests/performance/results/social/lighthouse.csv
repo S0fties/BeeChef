@@ -1,0 +1,7 @@
+page,performance,accessibility,fcp_ms,lcp_ms,tbt_ms,cls,transfer_kb
+/social,97,96,785,2602,0,0.007,2209
+/household,92,96,760,2714,0,0.124,351
+/inventory,97,100,760,2568,0,0.007,493
+/shopping,96,100,763,2726,0,0.040,273
+/recipes,73,96,760,2780,15,0.612,351
+/profile,97,95,765,2573,0,0.000,269

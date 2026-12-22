@@ -60,6 +60,14 @@ def test_feeds_are_full_for_every_test_user(client, auth):
     assert post["recipe"]["blocks"][0]["steps"]
 
 
+def test_recipe_list_can_be_opened(client, auth):
+    _, headers = auth
+    response = client.get("/api/recipes", headers=headers[0])
+
+    assert response.status_code == 200
+    assert response.json()
+
+
 def test_photos_can_be_downloaded(client, db_session, auth):
     _, headers = auth
     image = db_session.scalars(select(MealImage)).first()
