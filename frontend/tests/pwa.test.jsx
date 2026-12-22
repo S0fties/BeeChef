@@ -192,6 +192,23 @@ describe('InstallPromptBanner (FR-04 & Flow A1)', () => {
     expect(sessionStorage.getItem('beechef_pwa_install_dismissed')).toBe('1')
   })
 
+  it('waits for the next page instead of pushing down the open one', () => {
+    const banner = () => screen.queryByRole('region', { name: 'Install BeeChef' })
+    const { rerender } = render(<InstallPromptBanner page="/recipes" />)
+
+    act(() => {
+      window.dispatchEvent(new Event('beforeinstallprompt', { cancelable: true }))
+    })
+    expect(banner()).not.toBeInTheDocument()
+
+    rerender(<InstallPromptBanner page="/social" />)
+    expect(banner()).toBeInTheDocument()
+
+    // It stays when the user goes back to the first page.
+    rerender(<InstallPromptBanner page="/recipes" />)
+    expect(banner()).toBeInTheDocument()
+  })
+
   it('stays hidden when running in standalone mode', () => {
     window.matchMedia = vi.fn().mockReturnValue({ matches: true })
     render(<InstallPromptBanner />)

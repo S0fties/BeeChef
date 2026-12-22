@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Package, ShoppingBasket, Sparkles, UserRound, Users } from 'lucide-react'
 import PageWrapper from './components/layout/PageWrapper.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
@@ -35,10 +35,11 @@ function FriendsRoute() {
 }
 
 function App() {
+  const { pathname } = useLocation()
   return (
     <>
       <OfflineBanner />
-      <InstallPromptBanner />
+      <InstallPromptBanner page={pathname} />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
 
