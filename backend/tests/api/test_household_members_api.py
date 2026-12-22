@@ -314,3 +314,77 @@ def test_remove_member_with_non_integer_user_id_returns_400(client, db_session):
     assert db_session.scalar(
         select(HouseholdMember.id).where(HouseholdMember.user_id == owner_id)
     )
+
+
+# ---------- leave ----------
+
+def leave(client, household_id, headers):
+    return client.delete(f"{members_url(household_id)}/me", headers=headers)
+
+
+def test_member_can_leave_household(client, db_session):
+    owner_id, owner_headers = register_and_login(client, email="owner@example.com")
+    member_id, member_headers = register_and_login(client, email="member@example.com")
+    household = add_household(db_session, owner_id)
+    own_household = add_household(db_session, member_id, name="Member Home")
+    add_member(db_session, member_id, household.id)
+
+    response = leave(client, household.id, member_headers)
+
+    assert response.status_code == 204
+    assert not is_member(db_session, member_id, household.id)
+    assert is_member(db_session, owner_id, household.id)
+    # Their other household is not touched.
+    assert is_member(db_session, member_id, own_household.id)
+    url = f"{HOUSEHOLDS_URL}/{household.id}"
+    assert client.get(url, headers=member_headers).status_code == 404
+    assert client.get(url, headers=owner_headers).status_code == 200
+
+
+def test_owner_cannot_leave_household(client, db_session):
+    owner_id, headers = register_and_login(client)
+    household = add_household(db_session, owner_id)
+
+    response = leave(client, household.id, headers)
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "The admin cannot leave the household. You can delete it instead."
+    }
+    assert is_member(db_session, owner_id, household.id)
+
+
+def test_member_who_left_can_be_invited_and_join_again(client, db_session):
+    owner_id, owner_headers = register_and_login(client, email="owner@example.com")
+    member_id, member_headers = register_and_login(client, email="member@example.com")
+    household = add_household(db_session, owner_id)
+    add_member(db_session, member_id, household.id)
+    add_friendship(db_session, owner_id, member_id)
+    leave(client, household.id, member_headers)
+
+    invitation = client.post(
+        f"{HOUSEHOLDS_URL}/{household.id}/invitations",
+        json={"friend_user_id": member_id},
+        headers=owner_headers,
+    ).json()
+    client.post(f"/api/v1/invitations/{invitation['id']}/accept", headers=member_headers)
+
+    assert is_member(db_session, member_id, household.id)
+
+
+def test_leaving_twice_or_a_strangers_household_is_not_found(client, db_session):
+    owner_id, _ = register_and_login(client, email="owner@example.com")
+    member_id, member_headers = register_and_login(client, email="member@example.com")
+    household = add_household(db_session, owner_id)
+    add_member(db_session, member_id, household.id)
+    leave(client, household.id, member_headers)
+
+    assert leave(client, household.id, member_headers).status_code == 404
+    assert leave(client, 999_999, member_headers).status_code == 404
+
+
+def test_leave_requires_authentication(client, db_session):
+    owner_id, _ = register_and_login(client)
+    household = add_household(db_session, owner_id)
+
+    assert leave(client, household.id, {}).status_code == 401

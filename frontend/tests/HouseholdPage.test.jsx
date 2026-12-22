@@ -2,11 +2,16 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { get_user_photo } from '../src/api/user_pp.js'
 import App from '../src/App.jsx'
 import { AuthProvider } from '../src/context/AuthContext.jsx'
 import HouseholdPage from '../src/pages/HouseholdPage.jsx'
 import { ApiError, api } from '../src/services/api'
 
+vi.mock('../src/api/user_pp.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  get_user_photo: vi.fn(),
+}))
 vi.mock('framer-motion', async () => import('./helpers/mockFramerMotion.jsx'))
 
 // Only the network layer is replaced; ApiError and the token helpers stay real.
@@ -24,8 +29,11 @@ vi.mock('../src/services/api', async (importOriginal) => {
       deleteHousehold: vi.fn(),
       listHouseholdMembers: vi.fn(),
       removeHouseholdMember: vi.fn(),
+      leaveHousehold: vi.fn(),
       inviteToHousehold: vi.fn(),
       listInvitations: vi.fn(),
+      listSentInvitations: vi.fn(),
+      cancelInvitation: vi.fn(),
       acceptInvitation: vi.fn(),
       declineInvitation: vi.fn(),
     },
@@ -66,6 +74,7 @@ const selector = () => screen.getByRole('button', { name: 'Choose household' })
 const membersCard = () => screen.getByRole('region', { name: 'Members' })
 const createTrigger = () => screen.getByRole('button', { name: 'Create a new house' })
 const inviteTrigger = () => screen.getByRole('button', { name: 'Invite a friend' })
+const leaveTrigger = () => screen.getByRole('button', { name: 'Leave this house' })
 const deleteTrigger = () => screen.getByRole('button', { name: 'Delete this house' })
 
 async function membersLoaded() {
@@ -84,6 +93,7 @@ beforeEach(() => {
   api.listHouseholdMembers.mockResolvedValue([])
   api.listFriends.mockResolvedValue([])
   api.listInvitations.mockResolvedValue([])
+  api.listSentInvitations.mockResolvedValue([])
 })
 
 describe('HouseholdPage loading', () => {
@@ -325,7 +335,7 @@ describe('HouseholdPage with houses', () => {
     await user.click(inviteTrigger())
     const panel = screen.getByRole('dialog', { name: 'Invite a friend' })
     await within(panel).findByText('Omar Ali')
-    const friends = within(panel).getByRole('list', { name: 'Accepted friends' })
+    const friends = within(panel).getByRole('list', { name: 'People you can invite' })
     expect(within(friends).getByRole('listitem', { name: '@maya' })).toHaveTextContent(
       'Already a member',
     )
@@ -335,7 +345,81 @@ describe('HouseholdPage with houses', () => {
     expect(await within(friends).findByText('Invited')).toBeInTheDocument()
   })
 
-  it('removes a member in remove mode without asking for confirmation', async () => {
+  describe('sent invitations', () => {
+    const omarInvitation = {
+      id: 9,
+      invitee_user_id: 4,
+      user_name: 'omarali',
+      name: 'Omar',
+      surname: 'Ali',
+      created_at: '2026-12-20T10:00:00Z',
+    }
+
+    async function openInvitePanel() {
+      const user = userEvent.setup()
+      api.listFriends.mockResolvedValue([omarFriend, mayaFriend])
+      renderPage()
+      await membersLoaded()
+      await user.click(inviteTrigger())
+      const list = await screen.findByRole('list', { name: 'People you can invite' })
+      return { user, omar: within(list).getByRole('listitem', { name: '@omarali' }) }
+    }
+
+    it('are still marked when the panel is opened again', async () => {
+      api.listSentInvitations.mockResolvedValue([omarInvitation])
+      const { omar } = await openInvitePanel()
+
+      expect(api.listSentInvitations).toHaveBeenCalledWith(1)
+      expect(omar).toHaveTextContent('Invited')
+      expect(within(omar).queryByRole('button', { name: 'Invite @omarali' })).not.toBeInTheDocument()
+    })
+
+    it('can be cancelled, and the friend invited again', async () => {
+      api.listSentInvitations.mockResolvedValue([omarInvitation])
+      api.cancelInvitation.mockResolvedValue(null)
+      api.inviteToHousehold.mockResolvedValue({ id: 10, invitee_user_id: 4, status: 'pending' })
+      const { user, omar } = await openInvitePanel()
+
+      await user.click(within(omar).getByRole('button', { name: 'Cancel invitation for @omarali' }))
+      expect(api.cancelInvitation).toHaveBeenCalledWith(1, 9)
+
+      await user.click(await within(omar).findByRole('button', { name: 'Invite @omarali' }))
+      await user.click(
+        await within(omar).findByRole('button', { name: 'Cancel invitation for @omarali' }),
+      )
+      // The new invitation has its own id.
+      expect(api.cancelInvitation).toHaveBeenLastCalledWith(1, 10)
+    })
+
+    it('to someone who is no longer a friend can be cancelled too', async () => {
+      api.listSentInvitations.mockResolvedValue([
+        { ...omarInvitation, id: 11, invitee_user_id: 8, user_name: 'lina', name: 'Lina' },
+      ])
+      api.cancelInvitation.mockResolvedValue(null)
+      const { user } = await openInvitePanel()
+
+      const lina = screen.getByRole('listitem', { name: '@lina' })
+      await user.click(within(lina).getByRole('button', { name: 'Cancel invitation for @lina' }))
+
+      // Only friends can be invited, so there is nothing left to offer.
+      await waitFor(() => expect(lina).not.toBeInTheDocument())
+    })
+
+    it('are loaded again when cancelling fails, as they may have been answered', async () => {
+      api.listSentInvitations.mockResolvedValueOnce([omarInvitation]).mockResolvedValueOnce([])
+      api.cancelInvitation.mockRejectedValue(
+        new ApiError(409, 'Invitation is no longer pending'),
+      )
+      const { user, omar } = await openInvitePanel()
+
+      await user.click(within(omar).getByRole('button', { name: 'Cancel invitation for @omarali' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Invitation is no longer pending')
+      expect(await within(omar).findByRole('button', { name: 'Invite @omarali' })).toBeInTheDocument()
+    })
+  })
+
+  it('asks before removing a member and says what they lose', async () => {
     const user = userEvent.setup()
     api.removeHouseholdMember.mockResolvedValue(null)
     renderPage()
@@ -346,10 +430,65 @@ describe('HouseholdPage with houses', () => {
     expect(screen.queryByRole('button', { name: 'Remove @alex' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Remove @maya' }))
 
+    expect(api.removeHouseholdMember).not.toHaveBeenCalled()
+    const row = within(membersCard()).getByRole('listitem', { name: '@maya' })
+    expect(row).toHaveTextContent('Remove Maya from Student Flat?')
+    expect(row).toHaveTextContent('They will no longer see its inventory and shopping list.')
+    await user.click(within(row).getByRole('button', { name: 'Yes, remove' }))
+
     expect(api.removeHouseholdMember).toHaveBeenCalledWith(1, 2)
     await waitFor(() =>
       expect(within(membersCard()).queryByText('Maya Member')).not.toBeInTheDocument(),
     )
+  })
+
+  it('keeps the member when the admin changes their mind', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await membersLoaded()
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
+    await user.click(screen.getByRole('button', { name: 'Remove @maya' }))
+    await user.click(screen.getByRole('button', { name: 'Keep' }))
+
+    expect(screen.queryByText(/Remove Maya from/)).not.toBeInTheDocument()
+    expect(within(membersCard()).getByText('Maya Member')).toBeInTheDocument()
+
+    // Leaving remove mode drops an open question too.
+    await user.click(screen.getByRole('button', { name: 'Remove @maya' }))
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.queryByRole('button', { name: 'Yes, remove' })).not.toBeInTheDocument()
+    expect(api.removeHouseholdMember).not.toHaveBeenCalled()
+  })
+
+  it('keeps the member and says why when removing fails', async () => {
+    const user = userEvent.setup()
+    api.removeHouseholdMember.mockRejectedValue(new ApiError(500, 'Something broke'))
+    renderPage()
+
+    await membersLoaded()
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
+    await user.click(screen.getByRole('button', { name: 'Remove @maya' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, remove' }))
+
+    expect(await within(membersCard()).findByRole('alert')).toHaveTextContent('Something broke')
+    expect(within(membersCard()).getByText('Maya Member')).toBeInTheDocument()
+  })
+
+  it('shows profile photos in the member list, and initials without one', async () => {
+    vi.stubGlobal('URL', { ...URL, createObjectURL: () => 'blob:maya', revokeObjectURL: () => {} })
+    get_user_photo.mockResolvedValue(new Blob(['png']))
+    api.listHouseholdMembers.mockResolvedValue([
+      { ...alex, has_photo: false },
+      { ...maya, has_photo: true },
+    ])
+    renderPage()
+
+    const row = await screen.findByRole('listitem', { name: '@maya' })
+    await waitFor(() => expect(row.querySelector('img')).toHaveAttribute('src', 'blob:maya'))
+    expect(screen.getByRole('listitem', { name: '@alex' })).toHaveTextContent(/^AO/)
+    expect(get_user_photo.mock.calls).toEqual([[2]])
+    vi.unstubAllGlobals()
   })
 
   it('puts the delete button at the very bottom and asks before deleting', async () => {
@@ -402,6 +541,56 @@ describe('HouseholdPage with houses', () => {
     await waitFor(() => expect(selector()).toHaveTextContent('Family Home'))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(await within(membersCard()).findByText('Sam Member')).toBeInTheDocument()
+  })
+
+  it('offers leaving to members and deleting to the admin', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await membersLoaded()
+    expect(deleteTrigger()).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Leave this house' })).not.toBeInTheDocument()
+
+    await chooseHouse(user, /Family Home/)
+    expect(leaveTrigger()).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete this house' })).not.toBeInTheDocument()
+  })
+
+  it('asks before leaving, then opens the next house', async () => {
+    const user = userEvent.setup()
+    api.leaveHousehold.mockResolvedValue(null)
+    renderPage()
+    await membersLoaded()
+    await chooseHouse(user, /Family Home/)
+
+    await user.click(leaveTrigger())
+    const panel = screen.getByRole('dialog', { name: 'Leave this house' })
+    expect(within(panel).getByRole('heading', { name: 'Leave Family Home?' })).toBeInTheDocument()
+    expect(api.leaveHousehold).not.toHaveBeenCalled()
+    await user.click(within(panel).getByRole('button', { name: 'Yes, leave' }))
+
+    expect(api.leaveHousehold).toHaveBeenCalledWith(2)
+    await waitFor(() => expect(selector()).toHaveTextContent('Student Flat'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await user.click(selector())
+    expect(screen.queryByRole('option', { name: /Family Home/ })).not.toBeInTheDocument()
+  })
+
+  it('stays in the house when leaving is cancelled or fails', async () => {
+    const user = userEvent.setup()
+    api.leaveHousehold.mockRejectedValue(new ApiError(500, 'Something broke'))
+    renderPage()
+    await membersLoaded()
+    await chooseHouse(user, /Family Home/)
+
+    await user.click(leaveTrigger())
+    await user.click(screen.getByRole('button', { name: 'Stay' }))
+    expect(api.leaveHousehold).not.toHaveBeenCalled()
+
+    await user.click(leaveTrigger())
+    await user.click(screen.getByRole('button', { name: 'Yes, leave' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something broke')
+    expect(selector()).toHaveTextContent('Family Home')
   })
 
   it('still offers pending invitations to join another house', async () => {

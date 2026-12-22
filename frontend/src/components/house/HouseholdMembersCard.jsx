@@ -9,7 +9,7 @@ import { isAdmin, roleLabel } from './householdRoles.js'
 /**
  * Member list of the active house. Admins get an "Invite" button (opens a
  * panel with their friends) and a "Remove" toggle that shows a remove button
- * on every member except the admin.
+ * on every member except the admin; removing asks for confirmation first.
  *
  * Render it with key={household.id} so its state resets when the house changes.
  */
@@ -19,6 +19,7 @@ function HouseholdMembersCard({ household }) {
   // never shown for another house while the new one is loading.
   const [result, setResult] = useState({ key: null, members: [], error: '' })
   const [removeMode, setRemoveMode] = useState(false)
+  const [confirmingId, setConfirmingId] = useState(null)
   const [removingId, setRemovingId] = useState(null)
   const [removeError, setRemoveError] = useState('')
 
@@ -59,6 +60,7 @@ function HouseholdMembersCard({ household }) {
       setRemoveError(err?.message || 'Could not remove the member. Please try again.')
     } finally {
       setRemovingId(null)
+      setConfirmingId(null)
     }
   }
 
@@ -97,9 +99,10 @@ function HouseholdMembersCard({ household }) {
             <button
               type="button"
               aria-pressed={removeMode}
-              disabled={loading || !hasRemovable}
+              disabled={loading || !hasRemovable || removingId !== null}
               onClick={() => {
                 setRemoveMode((current) => !current)
+                setConfirmingId(null)
                 setRemoveError('')
               }}
               className={`flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
@@ -144,21 +147,51 @@ function HouseholdMembersCard({ household }) {
           {result.members.map((member) => (
             <MemberRow key={member.user_id} person={member}>
               <span className="text-xs text-[#81867c]">{roleLabel(member.role)}</span>
-              {removeMode && member.role !== 'owner' && (
+              {removeMode && member.role !== 'owner' && confirmingId !== member.user_id && (
                 <button
                   type="button"
                   disabled={removingId !== null}
-                  onClick={() => handleRemove(member)}
+                  onClick={() => {
+                    setConfirmingId(member.user_id)
+                    setRemoveError('')
+                  }}
                   aria-label={`Remove @${member.user_name}`}
                   title="Remove from household"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#f1d3cc] text-[#a33d2c] transition hover:bg-[#fff1ed] disabled:opacity-50"
+                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#f1d3cc] text-[#a33d2c] transition hover:bg-[#fff1ed] disabled:opacity-50"
                 >
-                  {removingId === member.user_id ? (
-                    <LoaderCircle aria-hidden="true" size={15} className="animate-spin" />
-                  ) : (
-                    <UserMinus aria-hidden="true" size={15} />
-                  )}
+                  <UserMinus aria-hidden="true" size={15} />
                 </button>
+              )}
+              {confirmingId === member.user_id && (
+                <div className="w-full rounded-xl bg-[#fff1ed] px-4 py-3">
+                  <p className="m-0 text-sm font-semibold text-[#253b2d]">
+                    Remove {member.name || `@${member.user_name}`} from {household.name}?
+                  </p>
+                  <p className="m-0 mt-1 text-xs text-[#6d6259]">
+                    They will no longer see its inventory and shopping list.
+                  </p>
+                  <div className="mt-3 flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={removingId !== null}
+                      onClick={() => handleRemove(member)}
+                      className="flex h-10 items-center gap-1.5 rounded-lg bg-[#a33d2c] px-4 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                    >
+                      {removingId === member.user_id && (
+                        <LoaderCircle aria-hidden="true" size={13} className="animate-spin" />
+                      )}
+                      Yes, remove
+                    </button>
+                    <button
+                      type="button"
+                      disabled={removingId !== null}
+                      onClick={() => setConfirmingId(null)}
+                      className="h-10 rounded-lg px-4 text-xs font-medium text-[#536453] transition hover:bg-white disabled:opacity-50"
+                    >
+                      Keep
+                    </button>
+                  </div>
+                </div>
               )}
             </MemberRow>
           ))}

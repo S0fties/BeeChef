@@ -126,7 +126,7 @@ function Profile({
   )
 }
 
-function Settings() {
+function Settings({ invitationCount }) {
   return (
     <nav
       aria-label="Profile settings"
@@ -134,10 +134,16 @@ function Settings() {
     >
       {SETTINGS_LINKS.map((item) => {
         const Icon = item.icon
+        const badge = item.to === '/household' ? invitationCount : 0
         return (
           <Link
             key={item.to}
             to={item.to}
+            aria-label={
+              badge
+                ? `${item.label} (${badge} ${badge === 1 ? 'invitation' : 'invitations'})`
+                : undefined
+            }
             className="flex min-h-[58px] items-center justify-between gap-3 px-4 py-3.5 text-[#253b2d] transition hover:bg-[#f7f8f4] active:bg-[#edf2e8] sm:px-5"
           >
             <span className="flex items-center gap-3.5">
@@ -146,7 +152,17 @@ function Settings() {
               </span>
               <span className="text-sm font-semibold sm:text-base">{item.label}</span>
             </span>
-            <ChevronRight className="h-5 w-5 shrink-0 text-[#81867c]" aria-hidden="true" />
+            <span className="flex shrink-0 items-center gap-2">
+              {badge > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#b94332] px-1.5 text-[11px] font-bold leading-none text-white"
+                >
+                  {badge > 99 ? '99+' : badge}
+                </span>
+              )}
+              <ChevronRight className="h-5 w-5 shrink-0 text-[#81867c]" aria-hidden="true" />
+            </span>
           </Link>
         )
       })}
@@ -161,6 +177,7 @@ function ProfilePage() {
   const [photoError, setPhotoError] = useState('')
   const [counts, setCounts] = useState({ friends: 0, shares: 0, houses: 0 })
   const [countsLoading, setCountsLoading] = useState(true)
+  const [invitationCount, setInvitationCount] = useState(0)
 
   useEffect(() => {
     let active = true
@@ -221,6 +238,19 @@ function ProfilePage() {
     }
   }, [user?.id, user?.user_name])
 
+  useEffect(() => {
+    let active = true
+    api
+      .listInvitations()
+      .then((invitations) => {
+        if (active) setInvitationCount(invitations.length)
+      })
+      .catch(() => {}) // only a hint; My Houses shows the error itself
+    return () => {
+      active = false
+    }
+  }, [user?.id])
+
   const handlePhotoUpload = async (file) => {
     setPhotoError('')
     setUploadingPhoto(true)
@@ -256,7 +286,7 @@ function ProfilePage() {
         countsLoading={countsLoading}
       />
 
-      <Settings />
+      <Settings invitationCount={invitationCount} />
     </section>
   )
 }

@@ -8,6 +8,7 @@ vi.mock('../src/services/api', () => ({
   api: {
     listFriends: vi.fn(),
     listHouseholds: vi.fn(),
+    listInvitations: vi.fn(),
     countMyMealPosts: vi.fn(),
     listMealPosts: vi.fn(),
   },
@@ -37,6 +38,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   api.listFriends.mockResolvedValue([])
   api.listHouseholds.mockResolvedValue([])
+  api.listInvitations.mockResolvedValue([])
   api.countMyMealPosts.mockResolvedValue({ count: 0 })
 })
 
@@ -65,5 +67,24 @@ describe('ProfilePage shares', () => {
     const stats = renderProfile()
 
     expect(await within(stats).findByRole('link', { name: /0\s*Shares/ })).toBeInTheDocument()
+  })
+})
+
+describe('ProfilePage house invitations', () => {
+  const housesLink = (name) =>
+    within(screen.getByRole('navigation', { name: 'Profile settings' })).findByRole('link', { name })
+
+  it('shows how many invitations are waiting for an answer', async () => {
+    api.listInvitations.mockResolvedValue([{ id: 1 }, { id: 2 }])
+    renderProfile()
+
+    expect(await housesLink('Your Houses (2 invitations)')).toHaveAttribute('href', '/household')
+  })
+
+  it('shows nothing extra without invitations or when they cannot be loaded', async () => {
+    api.listInvitations.mockRejectedValue(new Error('Network down'))
+    renderProfile()
+
+    expect(await housesLink('Your Houses')).toBeInTheDocument()
   })
 })

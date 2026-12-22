@@ -26,6 +26,17 @@ class InvitationRead(BaseModel):
     created_at: datetime
 
 
+class SentInvitationRead(BaseModel):
+    """An open invitation of a household, with who was invited."""
+
+    id: int
+    invitee_user_id: int
+    user_name: str
+    name: str
+    surname: str
+    created_at: datetime
+
+
 class ReceivedInvitationRead(BaseModel):
     """An invitation addressed to the current user, with household context."""
 

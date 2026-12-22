@@ -124,6 +124,17 @@ describe('household members API', () => {
       method: 'DELETE',
     })
   })
+
+  it('leaves a household', async () => {
+    fetch.mockResolvedValue(noContentResponse())
+
+    await expect(api.leaveHousehold(3)).resolves.toBeNull()
+
+    expect(lastCall()).toMatchObject({
+      url: '/api/v1/households/3/members/me',
+      method: 'DELETE',
+    })
+  })
 })
 
 describe('household invitations API', () => {
@@ -137,6 +148,19 @@ describe('household invitations API', () => {
       url: '/api/v1/households/3/invitations',
       method: 'POST',
       body: { friend_user_id: 12 },
+    })
+  })
+
+  it('lists and cancels the invitations a household sent', async () => {
+    fetch.mockResolvedValue(jsonResponse(200, [{ id: 5, user_name: 'maya' }]))
+    await expect(api.listSentInvitations(3)).resolves.toEqual([{ id: 5, user_name: 'maya' }])
+    expect(lastCall()).toMatchObject({ url: '/api/v1/households/3/invitations', method: 'GET' })
+
+    fetch.mockResolvedValue(noContentResponse())
+    await expect(api.cancelInvitation(3, 5)).resolves.toBeNull()
+    expect(lastCall()).toMatchObject({
+      url: '/api/v1/households/3/invitations/5',
+      method: 'DELETE',
     })
   })
 

@@ -10,6 +10,7 @@ import PublishMealDialog from '../components/social/PublishMealDialog.jsx'
 import ShareMealPrompt from '../components/social/ShareMealPrompt.jsx'
 import { useMealFeed } from '../hooks/useMealFeed'
 import { usePostReactions } from '../hooks/usePostReactions'
+import { useUnseenFriendPosts } from '../hooks/useUnseenFriendPosts'
 import { api } from '../services/api'
 
 const PUBLISHED_MESSAGE_MS = 4000
@@ -31,6 +32,7 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
   const globalFeed = useMealFeed(loadGlobalPage)
   const friendsFeed = useMealFeed(loadFriendsPage, { enabled: friendsFeedOpened })
   const { reload: reloadFriendsFeed } = friendsFeed
+  const [unseenFriendPosts, markFriendPostsSeen] = useUnseenFriendPosts()
   const { updateReactions: updateGlobalReactions, changeCommentCount: changeGlobalCount } =
     globalFeed
   const { updateReactions: updateFriendsReactions, changeCommentCount: changeFriendsCount } =
@@ -297,7 +299,13 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
 
   const openFeed = (id) => {
     setActiveFeed(id)
-    if (id === 'friends') setFriendsFeedOpened(true)
+    if (id !== 'friends') return
+    setFriendsFeedOpened(true)
+    if (unseenFriendPosts > 0) {
+      // A feed that was loaded before does not have the new posts yet.
+      refreshFriendsFeed()
+      markFriendPostsSeen()
+    }
   }
 
   const handleRemoveFriend = async (friend) => {
@@ -384,6 +392,11 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
                 type="button"
                 role="tab"
                 aria-selected={activeFeed === id}
+                aria-label={
+                  id === 'friends' && unseenFriendPosts > 0
+                    ? `${label} (${unseenFriendPosts} new post${unseenFriendPosts === 1 ? '' : 's'})`
+                    : undefined
+                }
                 onClick={() => openFeed(id)}
                 className={`relative flex min-w-0 flex-1 items-center justify-center px-4 text-sm font-semibold transition-colors ${
                   activeFeed === id
@@ -392,6 +405,14 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
                 }`}
               >
                 {label}
+                {id === 'friends' && unseenFriendPosts > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="ml-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#b94332] px-1 text-[10px] font-bold leading-none text-white"
+                  >
+                    {unseenFriendPosts > 99 ? '99+' : unseenFriendPosts}
+                  </span>
+                )}
                 {activeFeed === id && (
                   <span
                     aria-hidden="true"

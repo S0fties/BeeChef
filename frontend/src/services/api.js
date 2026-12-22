@@ -120,9 +120,19 @@ export const api = {
     `/api/v1/households/${householdId}/members/${userId}`,
     { method: "DELETE" },
   ),
+  leaveHousehold: (householdId) => request(`/api/v1/households/${householdId}/members/me`, {
+    method: "DELETE",
+  }),
   inviteToHousehold: (householdId, friendUserId) => request(
     `/api/v1/households/${householdId}/invitations`,
     { method: "POST", body: { friend_user_id: friendUserId } },
+  ),
+
+  // The admin's side: open invitations of a household, and taking one back.
+  listSentInvitations: (householdId) => request(`/api/v1/households/${householdId}/invitations`),
+  cancelInvitation: (householdId, invitationId) => request(
+    `/api/v1/households/${householdId}/invitations/${invitationId}`,
+    { method: "DELETE" },
   ),
 
   // Invitations received by the current user. Accepting one is how a user joins a household.
@@ -183,6 +193,9 @@ export const api = {
   listMealPosts: (options) => request(`/api/v1/posts${feedQuery(options)}`),
   // Friends Feed: accepted friends' posts and your own, paged like the Global Feed.
   listFriendsMealPosts: (options) => request(`/api/v1/posts/friends${feedQuery(options)}`),
+  // Friend posts published since you last opened the Friends Feed: { count }.
+  countUnseenFriendPosts: () => request("/api/v1/posts/friends/unseen-count"),
+  markFriendPostsSeen: ()    => request("/api/v1/posts/friends/seen", { method: "POST" }),
   // Your own posts are only listed here (the My posts page), not in the feeds.
   listMyMealPosts: (options) => request(`/api/v1/posts/mine${feedQuery(options)}`),
   countMyMealPosts: ()       => request("/api/v1/posts/mine/count"),
