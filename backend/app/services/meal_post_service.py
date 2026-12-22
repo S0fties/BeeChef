@@ -18,6 +18,7 @@ from app.models.meal_post import MealImage, MealPost
 from app.models.meal_post_reaction import MealPostReaction, ReactionType
 from app.models.recipe import Recipe, RecipeImage
 from app.models.user import User
+from app.db.session import release_connection
 from app.schemas.meal_post import (
     MealFeedPage,
     MealPostAuthor,
@@ -124,7 +125,9 @@ def _read_photo(file: UploadFile, position: int) -> MealImage:
     return MealImage(position=position, image_data=data, mime_type=mime_type)
 
 
-def _moderate(images: list[MealImage], moderator: ImageModerator | None) -> None:
+def _moderate(
+    db: Session, images: list[MealImage], moderator: ImageModerator | None
+) -> None:
     """Refuse the post unless every photo is confirmed safe (fail closed).
 
     Photos are checked in parallel, so a post with four photos waits for
@@ -134,6 +137,7 @@ def _moderate(images: list[MealImage], moderator: ImageModerator | None) -> None
         return
     if moderator is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _MODERATION_UNAVAILABLE)
+    release_connection(db)
     try:
         with ThreadPoolExecutor(max_workers=len(images)) as pool:
             verdicts = list(
@@ -166,7 +170,7 @@ def publish_meal(
         )
     recipe = _get_shareable_recipe(db, author, recipe_id)
     images = [_read_photo(photo, position) for position, photo in enumerate(photos)]
-    _moderate(images, moderator)
+    _moderate(db, images, moderator)
 
     post = MealPost(
         author_user_id=author.id,
@@ -452,7 +456,7 @@ def update_meal_post(
         _read_photo(photo, position=len(kept_images) + offset)
         for offset, photo in enumerate(new_photos)
     ]
-    _moderate(added_images, moderator)
+    _moderate(db, added_images, moderator)
 
     if description is not None:
         post.description = description or None
