@@ -1,6 +1,7 @@
 """Service layer for user profile photos (UserPP)."""
 
 import logging
+from collections.abc import Iterable
 
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import select
@@ -21,6 +22,14 @@ _SAVE_FAILED = "Could not save the profile photo. Please try again."
 
 def photo_url(user_id: int) -> str:
     return f"/api/v1/user-pp/{user_id}"
+
+
+def ids_with_photo(db: Session, user_ids: Iterable[int]) -> set[int]:
+    """Which of the given users have a profile photo, without loading the photos."""
+    ids = set(user_ids)
+    if not ids:
+        return set()
+    return set(db.scalars(select(UserPP.user_id).where(UserPP.user_id.in_(ids))))
 
 
 def _read_photo(file: UploadFile) -> tuple[bytes, str]:

@@ -91,6 +91,7 @@ def test_user_publishes_a_recipe_with_photos(client, db_session, maya, recipe):
         "user_name": "maya",
         "name": "Maya",
         "surname": "Chen",
+        "has_photo": False,
     }
     post = db_session.get(MealPost, body["id"])
     assert body["image_urls"] == [

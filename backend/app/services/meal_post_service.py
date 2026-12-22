@@ -26,6 +26,7 @@ from app.schemas.meal_post import (
     PostReactions,
     PostRecipe,
 )
+from app.services import user_pp_service
 from app.services.image_moderator import ImageModerationError, ImageModerator
 from app.services.image_validation import sniff_image_type
 
@@ -58,12 +59,19 @@ def to_read(
     image_ids: list[int],
     reactions: PostReactions | None = None,
     recipe_photo_at: datetime | None = None,
+    author_has_photo: bool = False,
 ) -> MealPostRead:
     return MealPostRead(
         id=post.id,
         description=post.description,
         created_at=post.created_at,
-        author=MealPostAuthor.model_validate(author),
+        author=MealPostAuthor(
+            id=author.id,
+            user_name=author.user_name,
+            name=author.name,
+            surname=author.surname,
+            has_photo=author_has_photo,
+        ),
         recipe=PostRecipe(
             meal_id=recipe.meal_id,
             title=recipe.title,
@@ -174,7 +182,18 @@ def publish_meal(
 
     db.refresh(post)
     photo_at = _recipe_photo_versions(db, [recipe.meal_id]).get(recipe.meal_id)
-    return to_read(post, author, recipe, [image.id for image in images], None, photo_at)
+    return to_read(
+        post,
+        author,
+        recipe,
+        [image.id for image in images],
+        recipe_photo_at=photo_at,
+        author_has_photo=_has_photo(db, author),
+    )
+
+
+def _has_photo(db: Session, user: User) -> bool:
+    return user.id in user_pp_service.ids_with_photo(db, [user.id])
 
 
 def _recipe_photo_versions(db: Session, recipe_ids: list[UUID]) -> dict[UUID, datetime]:
@@ -246,8 +265,9 @@ def _feed_page(
 
     Ids grow with every insert, so ordering by id is the same as ordering by
     publish time, and "id < before_id" picks up exactly where the last page
-    ended (keyset pagination). Photo ids and reaction counts each come from
-    one extra query for the whole page; image bytes are never loaded here.
+    ended (keyset pagination). Photo ids, reaction counts and who has a
+    profile photo each come from one extra query for the whole page; image
+    bytes are never loaded here.
     """
     query = (
         select(MealPost, User, Recipe)
@@ -268,6 +288,7 @@ def _feed_page(
     image_ids = _image_ids_by_post(db, post_ids)
     reactions = _reactions_by_post(db, post_ids, viewer.id)
     photo_versions = _recipe_photo_versions(db, list({recipe.meal_id for _, _, recipe in rows}))
+    with_photo = user_pp_service.ids_with_photo(db, (author.id for _, author, _ in rows))
     items = [
         to_read(
             post,
@@ -276,6 +297,7 @@ def _feed_page(
             image_ids.get(post.id, []),
             reactions.get(post.id),
             photo_versions.get(recipe.meal_id),
+            author.id in with_photo,
         )
         for post, author, recipe in rows
     ]
@@ -453,7 +475,15 @@ def update_meal_post(
     ]
     reactions = _reactions_by_post(db, [post.id], current_user.id).get(post.id)
     photo_at = _recipe_photo_versions(db, [recipe.meal_id]).get(recipe.meal_id)
-    return to_read(post, current_user, recipe, final_image_ids, reactions, photo_at)
+    return to_read(
+        post,
+        current_user,
+        recipe,
+        final_image_ids,
+        reactions,
+        photo_at,
+        _has_photo(db, current_user),
+    )
 
 
 def delete_meal_post(db: Session, current_user: User, post_id: int) -> None:

@@ -24,6 +24,7 @@ class MealPostAuthor(BaseModel):
     user_name: str
     name: str
     surname: str
+    has_photo: bool = False
 
 
 class PostRecipeIngredient(BaseModel):

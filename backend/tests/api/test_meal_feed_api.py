@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.helpers import add_meal_post, add_recipe, register_and_login
+from tests.helpers import add_meal_post, add_profile_photo, add_recipe, register_and_login
 
 POSTS_URL = "/api/v1/posts"
 
@@ -35,6 +35,39 @@ def feed_ids(response):
 
 
 # ---------- browsing ----------
+
+def test_feed_says_which_authors_have_a_profile_photo(
+    client, db_session, maya, omar_headers
+):
+    maya_id, _, recipe = maya
+    lina_id, _ = register_and_login(client, email="lina@example.com")
+    lina_recipe = add_recipe(db_session, lina_id)
+    add_meal_post(db_session, maya_id, recipe.meal_id)
+    add_meal_post(db_session, lina_id, lina_recipe.meal_id)
+    add_profile_photo(db_session, maya_id)
+
+    items = get_feed(client, omar_headers).json()["items"]
+
+    assert {item["author"]["id"]: item["author"]["has_photo"] for item in items} == {
+        maya_id: True,
+        lina_id: False,
+    }
+
+
+def test_my_posts_and_a_new_post_know_the_authors_photo(client, db_session, maya):
+    maya_id, headers, recipe = maya
+    add_profile_photo(db_session, maya_id)
+
+    published = client.post(POSTS_URL, data={"recipe_id": str(recipe.meal_id)}, headers=headers)
+    [mine] = client.get(f"{POSTS_URL}/mine", headers=headers).json()["items"]
+    edited = client.patch(
+        f"{POSTS_URL}/{mine['id']}", data={"description": "Even better"}, headers=headers
+    )
+
+    assert published.json()["author"]["has_photo"] is True
+    assert mine["author"]["has_photo"] is True
+    assert edited.json()["author"]["has_photo"] is True
+
 
 def test_another_user_sees_a_published_meal_with_its_recipe(
     client, db_session, maya, omar_headers

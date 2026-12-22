@@ -3,7 +3,12 @@
 import pytest
 
 from app.models.friend_request import FriendRequest, FriendRequestStatus
-from tests.helpers import count_rows, register_and_login
+from tests.helpers import (
+    add_friendship,
+    add_profile_photo,
+    count_rows,
+    register_and_login,
+)
 
 FRIENDS_URL = "/api/v1/friends"
 
@@ -32,6 +37,7 @@ def test_search_users_matches_username_and_excludes_current_user(client):
             "user_name": "mayal",
             "name": "Bee",
             "surname": "Chef",
+            "has_photo": False,
         }
     ]
     assert all(user["id"] != own_id for user in response.json())
@@ -117,6 +123,7 @@ def test_sender_can_list_only_their_own_pending_requests(client):
             "user_name": "recipient",
             "name": "Bee",
             "surname": "Chef",
+            "has_photo": False,
             "status": "pending",
             "created_at": sent.json()["created_at"],
         }
@@ -301,3 +308,36 @@ def test_friend_endpoints_require_authentication(client):
     assert client.delete(f"{FRIENDS_URL}/1").status_code == 401
     assert client.get(f"{FRIENDS_URL}/requests/sent").status_code == 401
     assert client.delete(f"{FRIENDS_URL}/requests/1").status_code == 401
+
+
+def test_friends_and_search_say_who_has_a_profile_photo(client, db_session):
+    own_id, headers = register_and_login(client, email="viewer@example.com")
+    with_photo, _ = register_and_login(client, email="cook_ada@example.com")
+    without_photo, _ = register_and_login(client, email="cook_ben@example.com")
+    add_friendship(db_session, own_id, with_photo)
+    add_friendship(db_session, without_photo, own_id)
+    add_profile_photo(db_session, with_photo)
+
+    friends = client.get(FRIENDS_URL, headers=headers)
+    found = client.get(
+        f"{FRIENDS_URL}/search", params={"username": "cook"}, headers=headers
+    )
+
+    expected = {with_photo: True, without_photo: False}
+    assert {user["id"]: user["has_photo"] for user in friends.json()} == expected
+    assert {user["id"]: user["has_photo"] for user in found.json()} == expected
+
+
+def test_friend_requests_say_whether_the_other_person_has_a_photo(client, db_session):
+    sender_id, sender_headers = register_and_login(client, email="sender@example.com")
+    recipient_id, recipient_headers = register_and_login(
+        client, email="recipient@example.com"
+    )
+    send_request(client, sender_headers, recipient_id)
+    add_profile_photo(db_session, sender_id)
+
+    [received] = client.get(f"{FRIENDS_URL}/requests", headers=recipient_headers).json()
+    [sent] = client.get(f"{FRIENDS_URL}/requests/sent", headers=sender_headers).json()
+
+    assert (received["user_id"], received["has_photo"]) == (sender_id, True)
+    assert (sent["user_id"], sent["has_photo"]) == (recipient_id, False)

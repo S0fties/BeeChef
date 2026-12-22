@@ -14,6 +14,7 @@ class FriendSearchResult(BaseModel):
     user_name: str
     name: str
     surname: str
+    has_photo: bool = False
 
 
 class FriendRequestCreate(BaseModel):
@@ -36,5 +37,6 @@ class FriendRequestReceivedRead(BaseModel):
     user_name: str
     name: str
     surname: str
+    has_photo: bool = False
     status: FriendRequestStatus
     created_at: datetime
