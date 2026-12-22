@@ -10,8 +10,7 @@ if [ "$(id -u)" = "0" ]; then
   echo "Running database migrations..."
   setpriv --reuid=appuser --regid=appuser --init-groups alembic upgrade head
   echo "Seeding shared catalog..."
-  setpriv --reuid=appuser --regid=appuser --init-groups python -m app.db.seed
-  echo "Starting BeeChef API (${WORKERS} worker(s))..."
+  setpriv --reuid=appuser --regid=appuser --init-groups python -m app.db.seed || echo "Seeding skipped"  echo "Starting BeeChef API (${WORKERS} worker(s))..."
   exec setpriv --reuid=appuser --regid=appuser --init-groups uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers "$WORKERS" --proxy-headers --forwarded-allow-ips="*"
 fi
 
@@ -19,7 +18,7 @@ echo "Running database migrations..."
 alembic upgrade head
 
 echo "Seeding shared catalog..."
-python -m app.db.seed
+python -m app.db.seed || echo "Seeding skipped"
 
 echo "Starting BeeChef API (${WORKERS} worker(s))..."
 exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers "$WORKERS" --proxy-headers --forwarded-allow-ips="*"
