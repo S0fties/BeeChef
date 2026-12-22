@@ -23,6 +23,7 @@ function MealFeed({
   onReact,
   pendingReactionIds = null,
   failedReactionPostId = null,
+  onCommentCountChange,
 }) {
   const showsPosts = !loading && !error && posts.length > 0
   const endRef = useLoadNearEnd(
@@ -95,6 +96,7 @@ function MealFeed({
           onReact={onReact}
           reactionPending={pendingReactionIds?.has(post.id) ?? false}
           reactionFailed={failedReactionPostId === post.id}
+          onCommentCountChange={onCommentCountChange}
         />
       ))}
 

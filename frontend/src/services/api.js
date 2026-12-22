@@ -189,6 +189,15 @@ export const api = {
   removePostReaction: (postId) => request(`/api/v1/posts/${postId}/reaction`, {
     method: "DELETE",
   }),
+  // A post's comments, newest first, paged like the feeds.
+  listComments: (postId, options) =>
+    request(`/api/v1/posts/${postId}/comments${feedQuery(options)}`),
+  addComment: (postId, body) => request(`/api/v1/posts/${postId}/comments`, {
+    method: "POST",
+    body: { body },
+  }),
+  deleteComment: (postId, commentId) =>
+    request(`/api/v1/posts/${postId}/comments/${commentId}`, { method: "DELETE" }),
   fetchImage: (path)       => requestBlob(path),
   // A post shares one recipe; photos are optional and moderated by the backend.
   publishMealPost: (meal)  => request("/api/v1/posts", {

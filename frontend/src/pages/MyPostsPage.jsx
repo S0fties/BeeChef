@@ -135,6 +135,7 @@ function MyPostsPage() {
         onReact={postReactions.react}
         pendingReactionIds={postReactions.pendingIds}
         failedReactionPostId={postReactions.failedPostId}
+        onCommentCountChange={feed.changeCommentCount}
       />
 
       {isPublishOpen && (

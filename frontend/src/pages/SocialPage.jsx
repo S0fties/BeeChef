@@ -30,9 +30,11 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
   const globalFeed = useMealFeed(loadGlobalPage)
   const friendsFeed = useMealFeed(loadFriendsPage, { enabled: friendsFeedOpened })
   const { reload: reloadFriendsFeed } = friendsFeed
-  const { updateReactions: updateGlobalReactions } = globalFeed
-  const { updateReactions: updateFriendsReactions } = friendsFeed
-  // A post can be in both feeds, so a reaction updates both copies.
+  const { updateReactions: updateGlobalReactions, changeCommentCount: changeGlobalCount } =
+    globalFeed
+  const { updateReactions: updateFriendsReactions, changeCommentCount: changeFriendsCount } =
+    friendsFeed
+  // A post can be in both feeds, so a reaction or comment updates both copies.
   const applyReactions = useCallback(
     (postId, reactions) => {
       updateGlobalReactions(postId, reactions)
@@ -41,6 +43,13 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
     [updateGlobalReactions, updateFriendsReactions],
   )
   const postReactions = usePostReactions(applyReactions)
+  const handleCommentCountChange = useCallback(
+    (postId, change) => {
+      changeGlobalCount(postId, change)
+      changeFriendsCount(postId, change)
+    },
+    [changeGlobalCount, changeFriendsCount],
+  )
   const [isPublishOpen, setIsPublishOpen] = useState(false)
   const [published, setPublished] = useState(false)
   const [isFriendsListOpen, setIsFriendsListOpen] = useState(initialFriendsOpen)
@@ -347,6 +356,7 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
     onReact: postReactions.react,
     pendingReactionIds: postReactions.pendingIds,
     failedReactionPostId: postReactions.failedPostId,
+    onCommentCountChange: handleCommentCountChange,
   })
 
   return (

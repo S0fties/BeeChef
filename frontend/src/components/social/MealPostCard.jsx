@@ -1,5 +1,7 @@
+import { useCallback, useState } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
 import { RecipeCard } from '../recipes'
+import CommentsSheet from './CommentsSheet.jsx'
 import SocialAvatar from './SocialAvatar.jsx'
 import PhotoCarousel from './PhotoCarousel.jsx'
 import PostReactionBar from './PostReactionBar.jsx'
@@ -16,6 +18,7 @@ function MealPostCard({
   onReact,
   reactionPending = false,
   reactionFailed = false,
+  onCommentCountChange,
 }) {
   const { author, recipe } = post
   const fullName = [author.name, author.surname].filter(Boolean).join(' ')
@@ -28,6 +31,9 @@ function MealPostCard({
     recipe.photo_url ? [recipe.photo_url] : [],
     isNear,
   )
+
+  const [commentsOpen, setCommentsOpen] = useState(false)
+  const closeComments = useCallback(() => setCommentsOpen(false), [])
 
   // Double tapping a photo only ever likes, as in most photo apps; it never
   // takes a like back.
@@ -108,6 +114,16 @@ function MealPostCard({
           pending={reactionPending}
           failed={reactionFailed}
           onReact={(reaction) => onReact(post, reaction)}
+          commentCount={post.comment_count}
+          onOpenComments={onCommentCountChange ? () => setCommentsOpen(true) : undefined}
+        />
+      )}
+
+      {commentsOpen && (
+        <CommentsSheet
+          postId={post.id}
+          onCountChange={(change) => onCommentCountChange(post.id, change)}
+          onClose={closeComments}
         />
       )}
     </article>
