@@ -23,6 +23,9 @@ export const CATALOG_CATEGORIES = [
   { value: 'KITCHENWARE', label: 'Kitchenware', defaultSubcategory: 'COOKWARE', type: 'appliance' },
 ]
 
+// Groceries only (e.g. new items added from a receipt).
+export const INGREDIENT_CATEGORIES = CATALOG_CATEGORIES.filter((c) => c.type === 'ingredient')
+
 export const APPLIANCE_IMAGE_MAP = {
   'air fryer': '/images/appliances/air-fryer.svg',
   'microwave oven': '/images/appliances/microwave-oven.svg',

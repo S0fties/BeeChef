@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ReceiptScanModal from '../src/components/inventory/ReceiptScanModal.jsx'
@@ -158,22 +158,75 @@ describe('ReceiptScanModal', () => {
       expect(screen.getByRole('button', { name: 'Add 2 items' })).toBeInTheDocument()
     })
 
-    it('offers only ingredients, without duplicate names, in the catalog search', async () => {
-      const api = mockApi()
+    it('sets non-food lines aside, and lets the user bring one back as food', async () => {
+      const api = mockApi({
+        scan: [
+          reply(200, {
+            candidates: [
+              ...CANDIDATES,
+              {
+                candidate_id: 3,
+                raw_text: 'DISH DETERGENT 750ML',
+                extracted_name: 'Dish Detergent',
+                is_food: false,
+                quantity: 750,
+                unit: 'ml',
+                matched_item_id: null,
+                matched_item_name: null,
+              },
+            ],
+          }),
+        ],
+      })
       const { user } = renderModal()
+      await uploadAndScan(user)
+      await screen.findByDisplayValue('Banana')
 
+      // No search box or "add as new item" for the detergent: it is only listed as skipped.
+      expect(screen.queryByLabelText('Catalog item for DISH DETERGENT 750ML')).not.toBeInTheDocument()
+      const toggle = screen.getByRole('button', { name: 'Not kitchen items, skipped (1)' })
+      expect(screen.queryByText('DISH DETERGENT 750ML')).not.toBeInTheDocument()
+      await user.click(toggle)
+      expect(screen.getByText('DISH DETERGENT 750ML')).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'DISH DETERGENT 750ML is food' }))
+      expect(screen.getByLabelText('Catalog item for DISH DETERGENT 750ML')).toHaveValue('Dish Detergent')
+      expect(screen.queryByRole('button', { name: /Not kitchen items/ })).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Add 2 items' }))
+      await screen.findByText(/Added 1 item/)
+      const body = JSON.parse(api.calls.find((c) => c.route === 'confirm').body)
+      expect(body.items.map((item) => item.item_id)).toEqual([13001, 41001])
+    })
+
+    it('suggests matching ingredients while typing, without duplicates or appliances', async () => {
+      const api = mockApi({
+        catalog: [
+          reply(200, [...CATALOG, { id: 13002, name: 'Basil', item_type: 'ingredient', default_unit: 'g' }]),
+        ],
+      })
+      const { user } = renderModal()
       await uploadAndScan(user)
       await screen.findByDisplayValue('Banana')
 
       const catalogCall = api.calls.find((c) => c.route === 'catalog')
       expect(catalogCall.path).toContain('item_type=ingredient')
-      const options = [...document.querySelectorAll('#receipt-catalog-items option')].map(
-        (option) => option.value,
-      )
-      expect(options).toEqual(['Banana', 'Milk'])
+
+      const field = screen.getByLabelText('Catalog item for KOMBUCHA 16 FL OZ')
+      await user.clear(field)
+      await user.type(field, 'ba')
+
+      const list = screen.getByRole('listbox', {
+        name: 'Catalog matches for Catalog item for KOMBUCHA 16 FL OZ',
+      })
+      const names = within(list).getAllByRole('option').map((option) => option.textContent)
+      expect(names).toEqual(['Banana', 'Basil'])
+
+      await user.type(field, 'n')
+      expect(within(list).getAllByRole('option').map((o) => o.textContent)).toEqual(['Banana'])
     })
 
-    it('links an unmatched line when the user picks a catalog item (singular or plural)', async () => {
+    it('links an unmatched line when the user picks a suggestion', async () => {
       const api = mockApi()
       const { user } = renderModal()
       await uploadAndScan(user)
@@ -181,6 +234,81 @@ describe('ReceiptScanModal', () => {
 
       await user.click(screen.getByLabelText('Discard 3x ORGANIC BANANAS'))
       await user.click(screen.getByLabelText('Discard MILK 1 GAL'))
+      const field = screen.getByLabelText('Catalog item for KOMBUCHA 16 FL OZ')
+      await user.clear(field)
+      await user.type(field, 'mi')
+      await user.click(screen.getByRole('option', { name: 'Milk' }))
+
+      expect(field).toHaveValue('Milk')
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Add KOMBUCHA 16 FL OZ')).toBeChecked()
+      await user.click(screen.getByRole('button', { name: 'Add 1 item' }))
+
+      await screen.findByText('Added 1 item to your inventory.')
+      const body = JSON.parse(api.calls.find((c) => c.route === 'confirm').body)
+      expect(body.items).toEqual([{ item_id: 41001, quantity: 473.176, unit: 'ml', location: null }])
+    })
+
+    it('adds an unmatched line as a new item, created only on confirm', async () => {
+      const api = mockApi()
+      const { user } = renderModal()
+      await uploadAndScan(user)
+      await screen.findByDisplayValue('Banana')
+
+      await user.click(screen.getByLabelText('Discard 3x ORGANIC BANANAS'))
+      await user.click(screen.getByLabelText('Discard MILK 1 GAL'))
+      // The search starts with the name read from the receipt.
+      const field = screen.getByLabelText('Catalog item for KOMBUCHA 16 FL OZ')
+      expect(field).toHaveValue('Kombucha')
+      await user.click(field)
+      await user.selectOptions(
+        screen.getByLabelText('New item category for Catalog item for KOMBUCHA 16 FL OZ'),
+        'DAIRY_BREAKFAST',
+      )
+      await user.click(screen.getByRole('button', { name: 'Add as new item' }))
+
+      expect(screen.getByText('New item')).toBeInTheDocument()
+      expect(screen.getByText(/will be added to the catalog as a new Dairy & Breakfast item/)).toBeInTheDocument()
+      expect(screen.getByLabelText('Add KOMBUCHA 16 FL OZ')).toBeChecked()
+      expect(api.calls.filter((c) => c.route === 'catalog' && c.method === 'POST')).toEqual([])
+
+      await user.click(screen.getByRole('button', { name: 'Add 1 item' }))
+
+      await screen.findByText('Added 1 item to your inventory.')
+      const body = JSON.parse(api.calls.find((c) => c.route === 'confirm').body)
+      expect(body.items).toEqual([
+        {
+          new_item: { name: 'Kombucha', category: 'DAIRY_BREAKFAST' },
+          quantity: 473.176,
+          unit: 'ml',
+          location: null,
+        },
+      ])
+    })
+
+    it('does not offer a new item for a name the catalog already has', async () => {
+      mockApi()
+      const { user } = renderModal()
+      await uploadAndScan(user)
+      await screen.findByDisplayValue('Banana')
+
+      const field = screen.getByLabelText('Catalog item for KOMBUCHA 16 FL OZ')
+      await user.clear(field)
+      await user.type(field, 'Bananas')
+
+      expect(screen.queryByRole('button', { name: 'Add as new item' })).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Add KOMBUCHA 16 FL OZ')).toBeChecked()
+    })
+
+    it('links an unmatched line when the typed name is a catalog item (singular or plural)', async () => {
+      const api = mockApi()
+      const { user } = renderModal()
+      await uploadAndScan(user)
+      await screen.findByDisplayValue('Banana')
+
+      await user.click(screen.getByLabelText('Discard 3x ORGANIC BANANAS'))
+      await user.click(screen.getByLabelText('Discard MILK 1 GAL'))
+      await user.clear(screen.getByLabelText('Catalog item for KOMBUCHA 16 FL OZ'))
       await user.type(screen.getByLabelText('Catalog item for KOMBUCHA 16 FL OZ'), 'bananas')
 
       expect(screen.getByLabelText('Add KOMBUCHA 16 FL OZ')).toBeChecked()

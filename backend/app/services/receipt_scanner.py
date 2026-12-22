@@ -38,6 +38,8 @@ class NotAReceiptError(Exception):
 class ExtractedLine(BaseModel):
     raw_text: str
     name: str
+    # False for things that are not kept in a kitchen to cook or eat (detergent, bags, ...).
+    is_food: bool
     catalog_item_id: int | None
     quantity: float | None
     unit: Unit | None
@@ -67,6 +69,12 @@ For each purchased product line return:
 - raw_text: the line exactly as printed.
 - name: a short, generic English name for the product ("Tomato", "Whole Milk"), translated from
   the receipt's language, without brand names, pack sizes or store codes.
+- is_food: true if the product is food, a drink or a cooking ingredient that a household keeps
+  in the kitchen to cook with or eat (fruit, vegetables, meat, dairy, bread, spices, oil, flour,
+  sugar, coffee, tea, bottled water, snacks). false for everything else: detergent, dish soap,
+  cleaning products, toiletries, cosmetics, medicine, paper towels, napkins, tissues, foil,
+  cling film, bags, batteries, pet food, cigarettes, kitchenware and other household goods.
+  When is_food is false, catalog_item_id must be null.
 - catalog_item_id: the id of the catalog item that is the same product.
   - Ignore words that describe quality, origin, size or style rather than a different product:
     organic, fresh, natural, large, grade A, free-range, premium, local, brand names, roast
@@ -77,8 +85,8 @@ For each purchased product line return:
     "MILK" or "ORGANIC MILK" -> Milk).
   - Singular and plural are the same item ("BANANAS" is Banana).
   - Use only ids that appear in the catalog. Use null if no catalog item is the same kind of
-    product; never pick an unrelated item just to fill the field. Products with no catalog
-    match are not added to the inventory, so a wrong id is worse than null.
+    product; never pick an unrelated item just to fill the field. The household links
+    unmatched products themselves, so a wrong id is worse than null.
 - quantity and unit: the total amount bought, in the unit PRINTED on the receipt. Do not
   convert between units; the app converts. Map the printed unit to the allowed values:
   KG -> kg, G/GR -> g, L/LT/LTR -> l, ML -> ml, GAL/GL/GALLON -> gal, QT/QUART -> qt,

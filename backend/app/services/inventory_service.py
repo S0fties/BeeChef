@@ -61,6 +61,12 @@ def get_catalog_item(db: Session, item_id: int) -> Item:
     return item
 
 
+def next_custom_item_id(db: Session) -> int:
+    """Id for a user-created item: above the 5-digit seeded range (99001 and up)."""
+    max_id = db.scalar(select(func.max(Item.id))) or 99000
+    return max(max_id + 1, 99001)
+
+
 def create_catalog_item(db: Session, payload: ItemCreate) -> Item:
     """Create a new shared catalog item."""
     existing = db.scalar(
@@ -72,12 +78,8 @@ def create_catalog_item(db: Session, payload: ItemCreate) -> Item:
             detail="Catalog item with this name already exists",
         )
 
-    # Assign a custom ID above the 5-digit seeded range if needed, or let PostgreSQL sequence/max+1 handle it.
-    max_id = db.scalar(select(func.max(Item.id))) or 99000
-    next_id = max(max_id + 1, 99001)
-
     item = Item(
-        id=next_id,
+        id=next_custom_item_id(db),
         name=payload.name,
         item_type=payload.item_type,
         category=payload.category,
