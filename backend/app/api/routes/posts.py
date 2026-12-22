@@ -98,7 +98,7 @@ def count_my_posts(
     current_user: User = Depends(get_current_user),
 ):
     """Number of posts the user has published."""
-    return meal_post_service.count_my_posts(db, current_user)
+    return meal_post_service.count_posts(db, current_user)
 
 
 @router.get(

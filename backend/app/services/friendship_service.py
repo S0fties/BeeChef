@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.models.friend_request import FriendRequest, FriendRequestStatus
 from app.models.user import User
 from app.schemas.friend import FriendRequestReceivedRead, FriendSearchResult
+from app.schemas.user_profile import FriendStatus
 from app.services import user_pp_service
 
 _USER_NOT_FOUND_DETAIL = "User not found"
@@ -57,6 +58,43 @@ def search_users(
     return _to_results(db, users)
 
 
+def _between(first_user_id: int, second_user_id: int):
+    """Requests between two users, whichever of them sent it."""
+    return or_(
+        and_(
+            FriendRequest.requester_user_id == first_user_id,
+            FriendRequest.recipient_user_id == second_user_id,
+        ),
+        and_(
+            FriendRequest.requester_user_id == second_user_id,
+            FriendRequest.recipient_user_id == first_user_id,
+        ),
+    )
+
+
+def get_friend_status(
+    db: Session, viewer: User, user_id: int
+) -> tuple[FriendStatus, int | None]:
+    """How the viewer and the user are connected, and the pending request's id."""
+    if user_id == viewer.id:
+        return FriendStatus.SELF, None
+    request = db.scalars(
+        select(FriendRequest).where(
+            _between(viewer.id, user_id),
+            FriendRequest.status.in_(
+                [FriendRequestStatus.PENDING, FriendRequestStatus.ACCEPTED]
+            ),
+        )
+    ).first()
+    if request is None:
+        return FriendStatus.NONE, None
+    if request.status == FriendRequestStatus.ACCEPTED:
+        return FriendStatus.FRIENDS, None
+    if request.requester_user_id == viewer.id:
+        return FriendStatus.REQUEST_SENT, request.id
+    return FriendStatus.REQUEST_RECEIVED, request.id
+
+
 def create_friend_request(
     db: Session, requester: User, friend_user_id: int
 ) -> FriendRequest:
@@ -65,19 +103,9 @@ def create_friend_request(
     if db.get(User, friend_user_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, _USER_NOT_FOUND_DETAIL)
 
-    pair_filter = or_(
-        and_(
-            FriendRequest.requester_user_id == requester.id,
-            FriendRequest.recipient_user_id == friend_user_id,
-        ),
-        and_(
-            FriendRequest.requester_user_id == friend_user_id,
-            FriendRequest.recipient_user_id == requester.id,
-        ),
-    )
     existing = db.scalars(
         select(FriendRequest).where(
-            pair_filter,
+            _between(requester.id, friend_user_id),
             FriendRequest.status.in_(
                 [FriendRequestStatus.PENDING, FriendRequestStatus.ACCEPTED]
             ),
@@ -189,16 +217,7 @@ def remove_friend(db: Session, user: User, friend_user_id: int) -> None:
     friendship = db.scalar(
         select(FriendRequest).where(
             FriendRequest.status == FriendRequestStatus.ACCEPTED,
-            or_(
-                and_(
-                    FriendRequest.requester_user_id == user.id,
-                    FriendRequest.recipient_user_id == friend_user_id,
-                ),
-                and_(
-                    FriendRequest.requester_user_id == friend_user_id,
-                    FriendRequest.recipient_user_id == user.id,
-                ),
-            ),
+            _between(user.id, friend_user_id),
         )
     )
     if friendship is None:

@@ -354,11 +354,18 @@ def list_my_posts(
     db: Session, user: User, limit: int, before_id: int | None = None
 ) -> MealFeedPage:
     """Return one page of the user's own posts, newest first (My posts page)."""
-    return _feed_page(db, user, limit, before_id, MealPost.author_user_id == user.id)
+    return list_posts_by(db, user, user, limit, before_id)
 
 
-def count_my_posts(db: Session, user: User) -> MealPostCount:
-    """How many posts the user has published; backs the Shares count on the profile."""
+def list_posts_by(
+    db: Session, viewer: User, author: User, limit: int, before_id: int | None = None
+) -> MealFeedPage:
+    """Return one page of a user's posts as the viewer sees them, newest first."""
+    return _feed_page(db, viewer, limit, before_id, MealPost.author_user_id == author.id)
+
+
+def count_posts(db: Session, user: User) -> MealPostCount:
+    """How many posts the user has published; shown on profiles."""
     count = db.scalar(
         select(func.count()).select_from(MealPost).where(MealPost.author_user_id == user.id)
     )
