@@ -4,6 +4,7 @@ import SocialAvatar from './SocialAvatar.jsx'
 import PhotoCarousel from './PhotoCarousel.jsx'
 import PostReactionBar from './PostReactionBar.jsx'
 import { useAuthorizedImages } from '../../hooks/useAuthorizedImages'
+import { useNearScreen } from '../../hooks/useNearScreen'
 import { toSharedRecipeCardData } from '../../utils/sharedRecipeCard'
 import { formatTimeAgo } from '../../utils/timeAgo'
 
@@ -18,10 +19,15 @@ function MealPostCard({
 }) {
   const { author, recipe } = post
   const fullName = [author.name, author.surname].filter(Boolean).join(' ')
-  const photos = useAuthorizedImages(post.image_urls)
+  // Photos further down the feed wait until the reader gets close to them.
+  const [cardRef, isNear] = useNearScreen()
+  const photos = useAuthorizedImages(post.image_urls, isNear)
   // The card cover is only ever the recipe's own photo; post photos stay in
   // the gallery, and a recipe without a photo keeps the card's placeholder.
-  const [recipeCover] = useAuthorizedImages(recipe.photo_url ? [recipe.photo_url] : [])
+  const [recipeCover] = useAuthorizedImages(
+    recipe.photo_url ? [recipe.photo_url] : [],
+    isNear,
+  )
 
   // Double tapping a photo only ever likes, as in most photo apps; it never
   // takes a like back.
@@ -30,7 +36,11 @@ function MealPostCard({
   }
 
   return (
-    <article aria-label={recipe.title} className="border-b border-[#e9e9df] py-5">
+    <article
+      ref={cardRef}
+      aria-label={recipe.title}
+      className="border-b border-[#e9e9df] py-5"
+    >
       <header className="flex items-center gap-3">
         <SocialAvatar person={author} className="h-10 w-10" />
         <div className="min-w-0 flex-1">
