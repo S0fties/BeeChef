@@ -1,4 +1,5 @@
 import { LoaderCircle, Search, X } from 'lucide-react'
+import SocialAvatar from './SocialAvatar.jsx'
 
 function AddFriendDialog({
   username,
@@ -130,9 +131,7 @@ function AddFriendDialog({
                 key={user.id}
                 className="flex items-center gap-3 rounded-2xl border border-[#eeefe8] p-3"
               >
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#edf2e8] font-bold text-[#456346]">
-                  {(user.name || user.user_name).charAt(0).toUpperCase()}
-                </div>
+                <SocialAvatar person={user} />
                 <div className="min-w-0 flex-1">
                   <p className="m-0 truncate text-sm font-semibold text-[#2e4433]">
                     {user.name} {user.surname}

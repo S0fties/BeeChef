@@ -1,5 +1,6 @@
 import { Pencil, Trash2 } from 'lucide-react'
 import { RecipeCard } from '../recipes'
+import SocialAvatar from './SocialAvatar.jsx'
 import PhotoCarousel from './PhotoCarousel.jsx'
 import PostReactionBar from './PostReactionBar.jsx'
 import { useAuthorizedImages } from '../../hooks/useAuthorizedImages'
@@ -17,7 +18,6 @@ function MealPostCard({
 }) {
   const { author, recipe } = post
   const fullName = [author.name, author.surname].filter(Boolean).join(' ')
-  const initial = (author.name || author.user_name).charAt(0).toUpperCase()
   const photos = useAuthorizedImages(post.image_urls)
   // The card cover is only ever the recipe's own photo; post photos stay in
   // the gallery, and a recipe without a photo keeps the card's placeholder.
@@ -32,12 +32,7 @@ function MealPostCard({
   return (
     <article aria-label={recipe.title} className="border-b border-[#e9e9df] py-5">
       <header className="flex items-center gap-3">
-        <div
-          aria-hidden="true"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#edf2e8] font-bold text-[#456346]"
-        >
-          {initial}
-        </div>
+        <SocialAvatar person={author} className="h-10 w-10" />
         <div className="min-w-0 flex-1">
           <p className="m-0 truncate text-sm font-semibold text-[#2e4433]">
             {fullName || author.user_name}

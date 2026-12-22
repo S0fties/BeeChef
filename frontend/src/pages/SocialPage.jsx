@@ -314,6 +314,7 @@ function SocialPage({ initialFriendsOpen = false, onCloseFriends }) {
               user_name: request.user_name,
               name: request.name,
               surname: request.surname,
+              has_photo: request.has_photo,
             },
           ].sort((first, second) =>
             first.user_name.localeCompare(second.user_name),
