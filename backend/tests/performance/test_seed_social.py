@@ -13,7 +13,7 @@ from app.models.invitation import Invitation, InvitationStatus
 from app.models.meal_post import MealImage, MealPost
 from app.models.meal_post_comment import MealPostComment
 from app.models.meal_post_reaction import MealPostReaction
-from tests.helpers import add_household, add_user, count_rows
+from tests.helpers import add_household, add_invitation, add_member, add_user, count_rows
 from tests.performance import seed_social
 
 SMALL = seed_social.Sizes(crowd=12, posts=30, photo_kb=(2, 4), avatar_kb=(1, 2))
@@ -142,6 +142,20 @@ def test_running_twice_adds_nothing(db_session, auth):
 
     assert count_rows(db_session, MealPost) == SMALL.posts
     assert [u["user_id"] for u in second["users"]] == [u["user_id"] for u in first["users"]]
+
+
+def test_running_again_clears_what_a_stopped_run_left(client, db_session, auth):
+    fixture, headers = auth
+    joined, invited = fixture["users"][0], fixture["users"][1]
+    add_member(db_session, joined["invitee_user_id"], joined["household_id"])
+    add_invitation(
+        db_session, invited["household_id"], invited["user_id"], invited["invitee_user_id"]
+    )
+
+    seed_social.seed(db_session, SMALL)
+
+    test_every_admin_has_a_friend_left_to_invite(client, (fixture, headers))
+    assert count_rows(db_session, HouseholdMember) == 4 * len(fixture["users"])
 
 
 def test_needs_the_users_of_setup_users_first(db_session):

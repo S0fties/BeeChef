@@ -11,7 +11,8 @@ real AI moderation. The database is not reachable from the host, so the script
 sends itself into the backend container and runs there.
 
 Tokens and ids for the Locust scenarios are saved to perf_social.json. Running
-it again adds nothing and only refreshes that file (tokens last 24 hours).
+it again only refreshes that file (tokens last 24 hours) and removes invitations
+that a stopped run left behind, so do that before every run.
 """
 
 from __future__ import annotations
@@ -114,7 +115,8 @@ def seed(db, sizes: Sizes = Sizes()) -> dict:
 
     if db.scalar(select(User.id).where(User.user_name == f"{CROWD_PREFIX}1")) is None:
         _create_data(db, owners, sizes)
-        db.commit()
+    _reset_invitees(db, owners)
+    db.commit()
 
     return {
         "users": [
@@ -123,11 +125,35 @@ def seed(db, sizes: Sizes = Sizes()) -> dict:
                 "household_id": household_id,
                 "token": create_access_token(str(user_id)),
                 # A friend who is not in the household and not invited to it.
-                "invitee_user_id": owners[(index + 6) % len(owners)].id,
+                "invitee_user_id": _invitee(owners, index),
             }
             for index, (user_id, household_id) in enumerate(owners)
         ]
     }
+
+
+def _invitee(owners, index: int) -> int:
+    return owners[(index + 6) % len(owners)].id
+
+
+def _reset_invitees(db, owners) -> None:
+    """Undo half-finished invitations; the next invitation would get a 409."""
+    from sqlalchemy import delete
+
+    from app.models.household_member import HouseholdMember
+    from app.models.invitation import Invitation
+
+    for index, (_, household_id) in enumerate(owners):
+        for model, user_column in (
+            (Invitation, Invitation.invitee_user_id),
+            (HouseholdMember, HouseholdMember.user_id),
+        ):
+            db.execute(
+                delete(model).where(
+                    model.household_id == household_id,
+                    user_column == _invitee(owners, index),
+                )
+            )
 
 
 def _create_data(db, owners, sizes: Sizes) -> None:

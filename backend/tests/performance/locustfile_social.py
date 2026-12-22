@@ -1,10 +1,16 @@
 """Locust scenarios for the social feed and shared households.
 
 Works next to locustfile.py (catalog, inventory, shopping list) and uses the
-same perf stack and load shapes. Run setup_users.py and seed_social.py first:
+same perf stack and load shapes. Run setup_users.py and seed_social.py first,
+then start Locust from the repository root:
 
-    $env:PERF_SHAPE="load"
-    locust -f tests/performance/locustfile_social.py --host http://localhost:8088 --headless
+    docker run --rm --network beechef-perf_default `
+      -v "${PWD}/backend/tests/performance:/mnt/perf" -w /mnt/perf -e PERF_SHAPE=load `
+      locustio/locust:2.46.0 -f locustfile_social.py --host http://web --headless
+
+Locust runs inside the Docker network on purpose: under heavy load the port
+forwarding of Docker Desktop fails before the app does. PERF_SHAPE is load,
+stress, spike (shapes.py), breakpoint or soak (shapes_social.py).
 
 Every virtual user signs in as one of the 50 test users and repeats what the
 app does on the Social and My Houses pages. Publishing photos is left out,
@@ -25,10 +31,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from locust import HttpUser, between, events, task
+from shapes_social import MAX_ERROR_RATE, MAX_P95_MS
 
 FIXTURE_FILE = Path(__file__).resolve().with_name("perf_social.json")
-MAX_P95_MS = 2000
-MAX_ERROR_RATE = 0.01
 
 _users: list[dict] = []
 _tokens: dict[int, str] = {}
@@ -54,8 +59,12 @@ def _check_nfr02(environment, **_kwargs) -> None:
         f"{entry.name}: p95 {entry.get_response_time_percentile(0.95):.0f} ms, "
         f"errors {entry.fail_ratio:.2%}"
         for entry in environment.stats.entries.values()
-        if entry.get_response_time_percentile(0.95) > MAX_P95_MS
-        or entry.fail_ratio > MAX_ERROR_RATE
+        # NFR-02 is about non-AI actions; those names start with a bracket.
+        if not entry.name.startswith("(")
+        and (
+            entry.get_response_time_percentile(0.95) > MAX_P95_MS
+            or entry.fail_ratio > MAX_ERROR_RATE
+        )
     ]
     passed = not broken and environment.stats.total.num_requests > 0
     print("NFR-02:", "PASS" if passed else "FAIL " + "; ".join(broken))
@@ -243,9 +252,11 @@ class HouseholdUser(SignedInUser):
 _selected_shape = os.getenv("PERF_SHAPE", "").strip().lower()
 if _selected_shape:
     from shapes import SHAPE_MAP
+    from shapes_social import SOCIAL_SHAPES
 
-    if _selected_shape not in SHAPE_MAP:
+    _shapes = {**SHAPE_MAP, **SOCIAL_SHAPES}
+    if _selected_shape not in _shapes:
         raise ValueError(
-            f"Unknown PERF_SHAPE={_selected_shape!r}. Choose from: {', '.join(SHAPE_MAP)}"
+            f"Unknown PERF_SHAPE={_selected_shape!r}. Choose from: {', '.join(_shapes)}"
         )
-    ActiveLoadShape = SHAPE_MAP[_selected_shape]
+    ActiveLoadShape = _shapes[_selected_shape]
