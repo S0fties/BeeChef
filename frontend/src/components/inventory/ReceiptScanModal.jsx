@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Loader2, Receipt, RotateCcw, Trash2, Upload, X } from 'lucide-react'
-import { COMMON_UNITS, STORAGE_LOCATIONS, fetchCatalogItems } from '../../api/inventory.js'
+import { ChevronDown, Loader2, Receipt, RotateCcw, Trash2, Upload, X } from 'lucide-react'
+import {
+  COMMON_UNITS,
+  INGREDIENT_CATEGORIES,
+  STORAGE_LOCATIONS,
+  fetchCatalogItems,
+} from '../../api/inventory.js'
 import {
   confirmReceipt,
   discardReceipt,
@@ -8,6 +13,7 @@ import {
   uploadReceipt,
   validateReceiptFile,
 } from '../../api/receipts.js'
+import ReceiptItemPicker from './ReceiptItemPicker.jsx'
 
 const fieldClass =
   'w-full rounded-lg border border-[#d8dfd2] bg-[#fafbf8] px-2.5 py-1.5 text-sm text-[#253b2d] focus:border-[#36583b] focus:outline-none disabled:opacity-60'
@@ -16,7 +22,7 @@ const primaryButton =
 const secondaryButton =
   'rounded-xl border border-[#d8dfd2] bg-white px-4 py-2.5 text-sm font-semibold text-[#36583b] hover:bg-[#f2f5ee] disabled:opacity-50'
 
-const CATALOG_LIST_ID = 'receipt-catalog-items'
+const CATEGORY_LABELS = Object.fromEntries(INGREDIENT_CATEGORIES.map((c) => [c.value, c.label]))
 const COUNT_UNITS = new Set(['piece', 'pack'])
 const BUSY_LABELS = {
   uploading: 'Uploading…',
@@ -43,16 +49,24 @@ function toRow(candidate) {
     rawText: candidate.raw_text,
     extractedName: candidate.extracted_name,
     itemId: candidate.matched_item_id,
-    itemText: matched ? candidate.matched_item_name : '',
+    // { name, category } when the user adds the line as a new ingredient. It is created
+    // in the catalog only when the receipt is confirmed.
+    newItem: null,
+    // Unmatched lines start with the name read from the receipt, ready to search or add new.
+    itemText: matched ? candidate.matched_item_name : candidate.extracted_name || '',
     quantity: candidate.quantity ?? '',
     unit: candidate.unit ?? '',
     location: '',
-    // Only catalog items can be added: unmatched lines start unticked and stay locked
-    // until the user links them to a catalog item.
+    // Unmatched lines start unticked and stay locked until the user links them to a
+    // catalog item or adds them as a new item.
     selected: matched,
     discarded: false,
+    // Not a kitchen item (detergent, bags, ...): set aside unless the user says it is food.
+    nonFood: candidate.is_food === false,
   }
 }
+
+const isLinked = (row) => row.itemId != null || row.newItem != null
 
 function ReceiptScanModal({ onClose, onItemsAdded }) {
   // select | uploading | scanning | review | saving | done
@@ -64,10 +78,11 @@ function ReceiptScanModal({ onClose, onItemsAdded }) {
   const [catalog, setCatalog] = useState([])
   const [error, setError] = useState('')
   const [addedCount, setAddedCount] = useState(0)
+  const [showNonFood, setShowNonFood] = useState(false)
 
   useEffect(() => () => previewUrl && URL.revokeObjectURL(previewUrl), [previewUrl])
 
-  // The catalog powers the "link to catalog item" picker for each receipt line.
+  // The catalog powers the item picker for each receipt line.
   // Receipts only add groceries, so the picker offers ingredients only (no appliances).
   useEffect(() => {
     let active = true
@@ -99,24 +114,42 @@ function ReceiptScanModal({ onClose, onItemsAdded }) {
   const pickerItems = useMemo(() => [...catalogByKey.values()], [catalogByKey])
 
   const busy = stage in BUSY_LABELS
-  const chosen = rows.filter((row) => row.selected && !row.discarded && row.itemId != null)
+  const foodRows = rows.filter((row) => !row.nonFood)
+  const nonFoodRows = rows.filter((row) => row.nonFood)
+  const chosen = foodRows.filter((row) => row.selected && !row.discarded && isLinked(row))
 
   const updateRow = (key, patch) =>
     setRows((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)))
 
-  // The row links to a catalog item only when the text matches one (singular/plural-insensitive).
-  // Without a link the row cannot be added.
+  // Only counted units are safe to assume; a bare "1" must never become "1 ml" or "1 g".
+  const unitPatch = (row, item) =>
+    row.quantity !== '' && !row.unit && COUNT_UNITS.has(item.default_unit)
+      ? { unit: item.default_unit }
+      : {}
+
+  const linkToItem = (row, item) =>
+    updateRow(row.key, {
+      itemText: item.name,
+      itemId: item.id,
+      newItem: null,
+      selected: true,
+      ...unitPatch(row, item),
+    })
+
+  // Typing links the row as soon as the text names a catalog item (singular/plural-
+  // insensitive); any other text unlinks it until the user picks a suggestion or adds it new.
   const handleItemTextChange = (row, text) => {
     const item = catalogByKey.get(nameKey(text))
-    const patch = { itemText: text, itemId: item ? item.id : null, selected: Boolean(item) }
-    if (item) {
-      // Only counted units are safe to assume; a bare "1" must never become "1 ml" or "1 g".
-      if (row.quantity !== '' && !row.unit && COUNT_UNITS.has(item.default_unit)) {
-        patch.unit = item.default_unit
-      }
-    }
-    updateRow(row.key, patch)
+    updateRow(
+      row.key,
+      item
+        ? { itemText: text, itemId: item.id, newItem: null, selected: true, ...unitPatch(row, item) }
+        : { itemText: text, itemId: null, newItem: null, selected: false },
+    )
   }
+
+  const handleCreateItem = (row, name, category) =>
+    updateRow(row.key, { itemText: name, itemId: null, newItem: { name, category }, selected: true })
 
   // Delete the stored receipt on the server. If this fails (e.g. offline),
   // the server's automatic cleanup removes it later.
@@ -168,6 +201,7 @@ function ReceiptScanModal({ onClose, onItemsAdded }) {
   const resetToSelect = () => {
     forgetReceipt()
     setRows([])
+    setShowNonFood(false)
     setFile(null)
     setPreviewUrl('')
     setError('')
@@ -199,7 +233,9 @@ function ReceiptScanModal({ onClose, onItemsAdded }) {
       const result = await confirmReceipt(
         receiptId,
         chosen.map((row) => ({
-          item_id: row.itemId,
+          ...(row.itemId != null
+            ? { item_id: row.itemId }
+            : { new_item: { name: row.newItem.name, category: row.newItem.category } }),
           quantity: row.quantity === '' ? null : Number(row.quantity),
           unit: row.quantity === '' ? null : row.unit || null,
           location: row.location || null,
@@ -288,19 +324,21 @@ function ReceiptScanModal({ onClose, onItemsAdded }) {
               <p className="m-0 text-sm text-[#5d6659]">No items were found on this receipt.</p>
             ) : (
               <>
-                <p className="m-0 text-xs text-[#697065]">
-                  Only items from your catalog can be added. Lines that don&apos;t match the
-                  catalog are skipped unless you link them to a catalog item. Check the matches,
-                  fix amounts or units, and untick or discard anything you don&apos;t want to add.
-                </p>
-                <datalist id={CATALOG_LIST_ID}>
-                  {pickerItems.map((item) => (
-                    <option key={item.id} value={item.name} />
-                  ))}
-                </datalist>
+                {foodRows.length === 0 ? (
+                  <p className="m-0 text-sm text-[#5d6659]">
+                    No kitchen items were found on this receipt.
+                  </p>
+                ) : (
+                  <p className="m-0 text-xs text-[#697065]">
+                    Lines that don&apos;t match the catalog are skipped unless you search for the
+                    right catalog item or add them as a new item. Check the matches, fix amounts
+                    or units, and untick or discard anything you don&apos;t want to add.
+                  </p>
+                )}
                 <ul className="m-0 list-none space-y-3 p-0">
-                  {rows.map((row) => {
-                    const linked = row.itemId != null
+                  {foodRows.map((row) => {
+                    const linked = isLinked(row)
+                    const isNew = row.newItem != null
                     const disabled = row.discarded || busy
                     return (
                       <li
@@ -329,28 +367,39 @@ function ReceiptScanModal({ onClose, onItemsAdded }) {
                               </p>
                               <span
                                 className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                                  linked
-                                    ? 'bg-[#edf2e8] text-[#36583b]'
-                                    : 'bg-[#fdf1d8] text-[#8a5a00]'
+                                  isNew
+                                    ? 'bg-[#e6eef8] text-[#2f5a8a]'
+                                    : linked
+                                      ? 'bg-[#edf2e8] text-[#36583b]'
+                                      : 'bg-[#fdf1d8] text-[#8a5a00]'
                                 }`}
                               >
-                                {linked ? 'In catalog' : 'Not in catalog'}
+                                {isNew ? 'New item' : linked ? 'In catalog' : 'Not in catalog'}
                               </span>
                             </div>
-                            <input
-                              className={fieldClass}
-                              list={CATALOG_LIST_ID}
-                              placeholder="Search the catalog…"
-                              aria-label={`Catalog item for ${row.rawText}`}
+                            <ReceiptItemPicker
+                              label={`Catalog item for ${row.rawText}`}
                               value={row.itemText}
+                              items={pickerItems}
+                              nameKey={nameKey}
                               disabled={disabled}
-                              onChange={(e) => handleItemTextChange(row, e.target.value)}
+                              fieldClass={fieldClass}
+                              onTextChange={(text) => handleItemTextChange(row, text)}
+                              onSelect={(item) => linkToItem(row, item)}
+                              onCreate={(name, category) => handleCreateItem(row, name, category)}
                             />
+                            {isNew && (
+                              <p className="m-0 text-xs text-[#2f5a8a]">
+                                &quot;{row.newItem.name}&quot; will be added to the catalog as a
+                                new {CATEGORY_LABELS[row.newItem.category] || 'ingredient'} item
+                                when you confirm.
+                              </p>
+                            )}
                             {!linked && (
                               <p className="m-0 text-xs text-[#8a5a00]">
                                 {row.extractedName ? `Read as "${row.extractedName}". ` : ''}
-                                No matching catalog item, so this line won&apos;t be added. Pick a
-                                catalog item above if it should be.
+                                No matching catalog item, so this line won&apos;t be added. Search
+                                for a catalog item above or add it as a new item.
                               </p>
                             )}
                             <div className="grid grid-cols-3 gap-2">
@@ -403,7 +452,7 @@ function ReceiptScanModal({ onClose, onItemsAdded }) {
                               updateRow(
                                 row.key,
                                 row.discarded
-                                  ? { discarded: false, selected: row.itemId != null }
+                                  ? { discarded: false, selected: isLinked(row) }
                                   : { discarded: true },
                               )
                             }
@@ -420,6 +469,41 @@ function ReceiptScanModal({ onClose, onItemsAdded }) {
                     )
                   })}
                 </ul>
+                {nonFoodRows.length > 0 && (
+                  <div className="rounded-xl border border-[#e6ebe1] bg-[#fafbf8]">
+                    <button
+                      type="button"
+                      aria-expanded={showNonFood}
+                      onClick={() => setShowNonFood((open) => !open)}
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-xs font-semibold text-[#5d6659]"
+                    >
+                      <span>Not kitchen items, skipped ({nonFoodRows.length})</span>
+                      <ChevronDown
+                        className={`h-4 w-4 transition-transform ${showNonFood ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+                    {showNonFood && (
+                      <ul className="m-0 list-none space-y-1 border-t border-[#e6ebe1] px-3 py-2">
+                        {nonFoodRows.map((row) => (
+                          <li key={row.key} className="flex items-center justify-between gap-2">
+                            <span className="min-w-0 truncate text-xs text-[#7a8075]" title={row.rawText}>
+                              {row.rawText}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              aria-label={`${row.rawText} is food`}
+                              onClick={() => updateRow(row.key, { nonFood: false })}
+                              className="shrink-0 rounded-lg border border-[#d8dfd2] bg-white px-2 py-1 text-[11px] font-semibold text-[#36583b] hover:bg-[#f2f5ee] disabled:opacity-50"
+                            >
+                              It&apos;s food
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
               </>
             ))}
 

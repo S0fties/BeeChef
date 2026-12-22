@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { LayoutGroup, motion } from 'framer-motion'
 import { useActiveHousehold } from '../context/HouseHoldContext.js'
 import {
   BookOpen,
@@ -13,14 +14,15 @@ import {
   Plus,
   PlusCircle,
   RefreshCw,
+  SlidersHorizontal,
   Sparkles,
+  Timer,
+  Users,
   X,
 } from 'lucide-react'
 import {
   COOKING_TIME_OPTIONS,
   DIET_FILTER_OPTIONS,
-  DIET_FILTERS_SHOWN,
-  MEAL_FILTER_OPTIONS,
   RECIPE_TAG_OPTIONS,
   addFavoriteMeal,
   approveRecipe,
@@ -43,9 +45,22 @@ import {
   RecipeEditor,
 } from '../components/recipes'
 import { approvalStatusOf, toRecipeCardData } from '../utils/recipeAdapter.js'
+import MealTypePicker from '../components/recipes/MealTypePicker.jsx'
+import {
+  CollapsibleSection,
+  DietChip,
+  FormStep,
+  GeneratorHero,
+  SectionLabel,
+  ToggleOption,
+} from '../components/recipes/GeneratorFormParts.jsx'
+import UserAvatar from '../components/UserAvatar.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useRecipeGeneration } from '../context/recipeGeneration.js'
 import { api } from '../services/api'
+
+// Same spring as the meal cards, so everything below them moves in step.
+const LAYOUT_SPRING = { type: 'spring', stiffness: 260, damping: 26, mass: 0.9 }
 
 const MIN_SERVINGS = 1
 const MAX_SERVINGS = 12
@@ -66,33 +81,18 @@ const EMPTY_TEXT = {
   personal: 'No personal recipes yet. Add one to keep it on your profile or share it with your household.',
 }
 
-const initialsOf = (person) =>
-  `${person.name?.charAt(0) ?? ''}${person.surname?.charAt(0) ?? ''}`.toUpperCase() ||
-  person.user_name.charAt(0).toUpperCase()
+// "Surprise me" leaves the kind of meal to the AI (no meal-type filter).
+const SURPRISE_MEAL = 'surprise'
+
+
+// The meal type chosen last time; an older request without one was a surprise.
+const initialMealType = (request) => {
+  if (!request) return ''
+  return request.meal_types?.[0] ?? SURPRISE_MEAL
+}
 
 const toggleValue = (list, value) =>
   list.includes(value) ? list.filter((item) => item !== value) : [...list, value]
-
-function SectionLabel({ children }) {
-  return <p className="m-0 mb-2 text-xs font-semibold text-[#81867c]">{children}</p>
-}
-
-function CheckOption({ label, checked, onChange, hint }) {
-  return (
-    <label className="flex items-start gap-2 text-sm text-[#253b2d]">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 h-4 w-4 shrink-0 accent-[#36583b]"
-      />
-      <span>
-        <span className="block">{label}</span>
-        {hint && <span className="block text-xs text-[#81867c]">{hint}</span>}
-      </span>
-    </label>
-  )
-}
 
 function RecipeGeneratorPage() {
   const { user } = useAuth()
@@ -109,16 +109,9 @@ function RecipeGeneratorPage() {
 
   // Generation form (UI-05). Coming back to the page shows the last request's options.
   const [diets, setDiets] = useState(() => lastRequest?.diets ?? [])
-  const [showAllDiets, setShowAllDiets] = useState(false)
-  // Collapsed, the list keeps the first few diets plus any other diet that is ticked,
-  // so a choice never disappears from view.
-  const visibleDiets = showAllDiets
-    ? DIET_FILTER_OPTIONS
-    : DIET_FILTER_OPTIONS.filter(
-        (option, index) => index < DIET_FILTERS_SHOWN || diets.includes(option.value),
-      )
-  const hiddenDietCount = DIET_FILTER_OPTIONS.length - visibleDiets.length
-  const [mealTypes, setMealTypes] = useState(() => lastRequest?.meal_types ?? [])
+  // Required: a meal type, or "Surprise me".
+  const [mealType, setMealType] = useState(() => initialMealType(lastRequest))
+  const [mealTypeError, setMealTypeError] = useState(false)
   // AI may suggest a few items to buy
   const [allowMissing, setAllowMissing] = useState(
     () => lastRequest?.allow_missing_ingredients ?? false,
@@ -258,12 +251,16 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
   const handleGenerate = (event) => {
     event.preventDefault()
     if (householdId === null || generating) return
+    if (!mealType) {
+      setMealTypeError(true)
+      return
+    }
     startGeneration(
       {
         household_id: householdId,
         member_ids: selectedMemberIds,
         diets,
-        meal_types: mealTypes,
+        meal_types: mealType === SURPRISE_MEAL ? [] : [mealType],
         allow_missing_ingredients: allowMissing,
         allow_missing_appliances: allowMissingAppliances,
         servings,
@@ -461,258 +458,254 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
 
   const noHousehold = householdId === null
 
+  const EmptyIcon = TABS.find((tab) => tab.id === viewMode)?.icon ?? Sparkles
+
   return (
-    <section className="w-full space-y-8">
-      <header>
-        <h1 className="m-0 text-[clamp(32px,5vw,48px)] font-bold tracking-[-1.5px] text-[#253b2d]">
-          Recipe Generator
-        </h1>
-      </header>
+    <section className="w-full space-y-10">
+      <div>
+        <GeneratorHero />
 
-      <form
-        onSubmit={handleGenerate}
-        aria-label="Recipe request"
-        className="rounded-2xl border border-[#e4e8de] bg-white p-5 shadow-2xs"
-      >
-        <fieldset disabled={generating} className="m-0 min-w-0 space-y-5 border-0 p-0">
-
-          {activeHousehold && (
-            <div>
-              <SectionLabel>Cook for (uses their saved dietary preferences and allergies)</SectionLabel>
-              {membersLoading ? (
-                <div className="flex py-2 text-[#52704d]">
-                  <LoaderCircle aria-label="Loading members" size={20} className="animate-spin" />
-                </div>
-              ) : membersResult.error ? (
-                <p role="alert" className="m-0 text-xs font-medium text-[#b42318]">
-                  {membersResult.error}
-                </p>
-              ) : (
-                <div role="group" aria-label="Household members" className="flex flex-wrap gap-2">
-                  {membersResult.members.map((member) => {
-                    const selected = selectedMemberIds.includes(member.user_id)
-                    return (
-                      <button
-                        key={member.user_id}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => toggleMember(member.user_id)}
-                        className={`inline-flex items-center gap-2 rounded-xl border py-1.5 pl-1.5 pr-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-                          selected
-                            ? 'border-[#36583b] bg-[#edf2e8]'
-                            : 'border-[#d8dfd2] bg-[#fbfaf6] hover:bg-[#edf2e8]'
-                        }`}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#f6ecc9] text-xs font-bold text-[#7a5d12]"
+        <form
+          onSubmit={handleGenerate}
+          aria-label="Recipe request"
+          className="relative mx-2 -mt-12 rounded-3xl border border-[#e4e8de] bg-white p-5 shadow-[0_18px_45px_-20px_rgba(37,59,45,0.35)] sm:mx-5 sm:p-7"
+        >
+          <fieldset disabled={generating} className="m-0 min-w-0 border-0 p-0">
+            {/* One layout group: when the meal cards fold or unfold, the parts below glide. */}
+            <LayoutGroup>
+            {activeHousehold && (
+              <FormStep title="Cook for">
+                {membersLoading ? (
+                  <div className="flex py-2 text-[#52704d]">
+                    <LoaderCircle aria-label="Loading members" size={20} className="animate-spin" />
+                  </div>
+                ) : membersResult.error ? (
+                  <p role="alert" className="m-0 text-xs font-medium text-[#b42318]">
+                    {membersResult.error}
+                  </p>
+                ) : (
+                  <div role="group" aria-label="Household members" className="flex flex-wrap gap-2">
+                    {membersResult.members.map((member) => {
+                      const selected = selectedMemberIds.includes(member.user_id)
+                      return (
+                        <button
+                          key={member.user_id}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => toggleMember(member.user_id)}
+                          className={`inline-flex items-center gap-2 rounded-full border py-1 pr-3.5 pl-1 text-left transition-all disabled:cursor-not-allowed disabled:opacity-60 ${
+                            selected
+                              ? 'border-[#36583b] bg-[#36583b] text-white shadow-sm'
+                              : 'border-[#dfe5d9] bg-white text-[#253b2d] hover:-translate-y-0.5 hover:border-[#cfdac8] hover:shadow-sm'
+                          }`}
                         >
-                          {initialsOf(member)}
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block truncate text-sm font-semibold text-[#253b2d]">
-                            {member.name} {member.surname}
+                          <span className="relative">
+                            <UserAvatar
+                              userId={member.user_id}
+                              userName={member.user_name}
+                              hasPhoto={member.has_photo}
+                              className={`h-9 w-9 rounded-full ring-2 ${selected ? 'ring-[#f6d77a]' : 'ring-[#edf2e8]'}`}
+                            />
+                            {selected && (
+                              <span className="absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#f6d77a] text-[#253b2d] ring-2 ring-[#36583b]">
+                                <Check aria-hidden="true" className="h-2.5 w-2.5" strokeWidth={3.5} />
+                              </span>
+                            )}
                           </span>
-                          <span className="block truncate text-xs text-[#81867c]">
-                            @{member.user_name}
+                          <span className="min-w-0 truncate text-sm font-semibold">
+                            {member.user_name}
                           </span>
-                        </span>
-                        {selected && (
-                          <Check aria-hidden="true" size={16} className="shrink-0 text-[#36583b]" />
-                        )}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </FormStep>
+            )}
+
+            <FormStep title="What are you in the mood for?" required>
+              <MealTypePicker
+                value={mealType}
+                surpriseValue={SURPRISE_MEAL}
+                invalid={mealTypeError}
+                errorId="meal-type-error"
+                onChange={(value) => {
+                  setMealType(value)
+                  setMealTypeError(false)
+                }}
+              />
+              {mealTypeError && (
+                <p id="meal-type-error" role="alert" className="m-0 mt-2 text-xs font-medium text-[#b42318]">
+                  Choose a meal type, or “Surprise me”, to generate recipes.
+                </p>
+              )}
+            </FormStep>
+
+            <motion.div layout="position" transition={LAYOUT_SPRING}>
+            <FormStep title="Fine-tune" last>
+              <div className="space-y-5">
+                <CollapsibleSection
+                  id="diet-section"
+                  title="Diets"
+                  icon={SlidersHorizontal}
+                  selectedCount={diets.length}
+                >
+                  <div
+                    role="group"
+                    aria-label="Diet shortcuts"
+                    className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4"
+                  >
+                    {DIET_FILTER_OPTIONS.map((option) => (
+                      <DietChip
+                        key={option.value}
+                        label={option.label}
+                        checked={diets.includes(option.value)}
+                        onChange={() => setDiets((prev) => toggleValue(prev, option.value))}
+                      />
+                    ))}
+                  </div>
+                </CollapsibleSection>
+
+                <div role="group" aria-label="Inventory constraints">
+                  <SectionLabel>Inventory constraints</SectionLabel>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <ToggleOption
+                      label="Ignore missing ingredients"
+                      checked={allowMissing}
+                      onChange={setAllowMissing}
+                    />
+                    <ToggleOption
+                      label="Ignore missing appliances"
+                      checked={allowMissingAppliances}
+                      onChange={setAllowMissingAppliances}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <SectionLabel>Servings</SectionLabel>
+                    <div className="flex items-center gap-2 rounded-2xl border border-[#e4e8de] bg-[#fbfaf6] p-1.5">
+                      <button
+                        type="button"
+                        aria-label="Fewer servings"
+                        disabled={servings <= MIN_SERVINGS}
+                        onClick={() => setServings((n) => Math.max(MIN_SERVINGS, n - 1))}
+                        className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-[#36583b] shadow-sm ring-1 ring-[#e4e8de] transition-colors hover:bg-[#edf2e8] disabled:opacity-40"
+                      >
+                        <Minus className="h-4 w-4" aria-hidden="true" />
                       </button>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-          )}
+                      <span className="flex flex-1 items-center justify-center gap-2 text-[#253b2d]">
+                        <Users className="h-4 w-4 text-[#5f7a61]" aria-hidden="true" />
+                        <output aria-label="Servings" className="text-base font-bold">
+                          {servings}
+                        </output>
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="More servings"
+                        disabled={servings >= MAX_SERVINGS}
+                        onClick={() => setServings((n) => Math.min(MAX_SERVINGS, n + 1))}
+                        className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-[#36583b] shadow-sm ring-1 ring-[#e4e8de] transition-colors hover:bg-[#edf2e8] disabled:opacity-40"
+                      >
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
 
-          <div className="space-y-4 border-t border-[#eef1ea] pt-4">
-            <div role="group" aria-label="Diet shortcuts">
-              <SectionLabel>Diet shortcuts</SectionLabel>
-              <div id="diet-shortcut-list" className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3">
-                {visibleDiets.map((option) => (
-                  <CheckOption
-                    key={option.value}
-                    label={option.label}
-                    checked={diets.includes(option.value)}
-                    onChange={() => setDiets((prev) => toggleValue(prev, option.value))}
-                  />
-                ))}
-              </div>
-              {(showAllDiets || hiddenDietCount > 0) && (
-                <button
-                  type="button"
-                  aria-expanded={showAllDiets}
-                  aria-controls="diet-shortcut-list"
-                  onClick={() => setShowAllDiets((open) => !open)}
-                  className="mt-2 inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-semibold text-[#36583b] transition-colors hover:bg-[#edf2e8]"
-                >
-                  <ChevronDown
-                    aria-hidden="true"
-                    className={`h-3.5 w-3.5 transition-transform ${showAllDiets ? 'rotate-180' : ''}`}
-                  />
-                  {showAllDiets ? 'Show less' : 'Show more'}
-                </button>
-              )}
-            </div>
-
-            <div role="group" aria-label="Meal shortcuts">
-              <SectionLabel>Meal shortcuts</SectionLabel>
-              <div className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3">
-                {MEAL_FILTER_OPTIONS.map((option) => (
-                  <CheckOption
-                    key={option.value}
-                    label={option.label}
-                    checked={mealTypes.includes(option.value)}
-                    onChange={() => setMealTypes((prev) => toggleValue(prev, option.value))}
-                  />
-                ))}
-              </div>
-            </div>
-
-            <div role="group" aria-label="Inventory constraints">
-              <SectionLabel>Inventory constraints</SectionLabel>
-              <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
-                <CheckOption
-                  label="Ignore missing ingredients"
-                  hint="Allow a few ingredients you would need to buy. They are marked “Missing”."
-                  checked={allowMissing}
-                  onChange={setAllowMissing}
-                />
-                <CheckOption
-                  label="Ignore missing appliances"
-                  hint="Allow recipes that need an appliance you don’t have."
-                  checked={allowMissingAppliances}
-                  onChange={setAllowMissingAppliances}
-                />
-              </div>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <SectionLabel>Servings</SectionLabel>
-                <div className="flex items-stretch overflow-hidden rounded-xl border border-[#d8dfd2] bg-[#fbfaf6]">
-                  <button
-                    type="button"
-                    aria-label="Fewer servings"
-                    disabled={servings <= MIN_SERVINGS}
-                    onClick={() => setServings((n) => Math.max(MIN_SERVINGS, n - 1))}
-                    className="px-3 text-[#4f5d50] hover:bg-[#edf2e8] disabled:opacity-40"
-                  >
-                    <Minus className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                  <output
-                    aria-label="Servings"
-                    className="flex-1 border-x border-[#d8dfd2] py-2 text-center text-sm font-semibold text-[#253b2d]"
-                  >
-                    {servings}
-                  </output>
-                  <button
-                    type="button"
-                    aria-label="More servings"
-                    disabled={servings >= MAX_SERVINGS}
-                    onClick={() => setServings((n) => Math.min(MAX_SERVINGS, n + 1))}
-                    className="px-3 text-[#4f5d50] hover:bg-[#edf2e8] disabled:opacity-40"
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                  </button>
+                  <label className="block">
+                    <span className="mb-2 block text-[11px] font-bold tracking-wider text-[#81867c] uppercase">
+                      Cooking time
+                    </span>
+                    <span className="relative block">
+                      <Timer
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#5f7a61]"
+                      />
+                      <select
+                        value={cookingTime}
+                        onChange={(e) => setCookingTime(e.target.value)}
+                        className="h-[50px] w-full appearance-none rounded-2xl border border-[#e4e8de] bg-[#fbfaf6] pr-10 pl-10 text-sm font-semibold text-[#253b2d] focus:border-[#36583b] focus:outline-none"
+                      >
+                        {COOKING_TIME_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[#5d6659]"
+                      />
+                    </span>
+                  </label>
                 </div>
               </div>
+            </FormStep>
+            </motion.div>
 
-              <label className="block">
-                <span className="mb-2 block text-xs font-semibold text-[#81867c]">Cooking time</span>
-                <select
-                  value={cookingTime}
-                  onChange={(e) => setCookingTime(e.target.value)}
-                  className="w-full rounded-xl border border-[#d8dfd2] bg-[#fbfaf6] px-3 py-2 text-sm text-[#253b2d] focus:border-[#36583b] focus:outline-none"
+            <motion.div
+              layout="position"
+              transition={LAYOUT_SPRING}
+              className="mt-7 space-y-3 rounded-2xl bg-linear-to-br from-[#f6f8f3] to-[#fbf6e6] p-4 sm:p-5">
+              {generateError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-[#f5c2c0] bg-[#fdf2f2] px-3.5 py-2.5 text-xs font-medium text-[#b42318]"
                 >
-                  {COOKING_TIME_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          </div>
-
-          {generateError && (
-            <div
-              role="alert"
-              className="rounded-xl border border-[#f5c2c0] bg-[#fdf2f2] px-3.5 py-2.5 text-xs font-medium text-[#b42318]"
-            >
-              {generateError}
-            </div>
-          )}
-
-          {generateInfo && (
-            <div
-              role="status"
-              className="rounded-xl border border-[#dce4d5] bg-[#f4f7f0] px-3.5 py-2.5 text-xs font-medium text-[#253b2d]"
-            >
-              {generateInfo}
-            </div>
-          )}
-
-          <div className="space-y-3">
-            <button
-              type="submit"
-              disabled={generating || noHousehold}
-              title={noHousehold ? 'Join or create a house first: meals come from its storage.' : undefined}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e8b84a] px-4 py-2.5 text-sm font-semibold text-[#253b2d] transition-colors hover:bg-[#dcaa38] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {generating ? (
-                <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : hasOpenSuggestions ? (
-                <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  {generateError}
+                </div>
               )}
-              <span>
-                {generating
-                  ? 'Thinking of meals… you can use other pages meanwhile'
-                  : hasOpenSuggestions
-                    ? 'Regenerate recipes'
-                    : 'Generate recipes'}
-              </span>
-            </button>
-          </div>
-        </fieldset>
-      </form>
+
+              {generateInfo && (
+                <div
+                  role="status"
+                  className="rounded-xl border border-[#dce4d5] bg-white px-3.5 py-2.5 text-xs font-medium text-[#253b2d]"
+                >
+                  {generateInfo}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={generating || noHousehold}
+                title={noHousehold ? 'Join or create a house first: meals come from its storage.' : undefined}
+                className="group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-2xl bg-linear-to-r from-[#e8b84a] via-[#f3cd68] to-[#e2a93a] px-5 py-3.5 text-base font-bold text-[#253b2d] shadow-[0_10px_24px_-10px_rgba(200,140,30,0.9)] transition hover:-translate-y-0.5 hover:shadow-[0_14px_28px_-10px_rgba(200,140,30,0.95)] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
+              >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/4 -skew-x-12 bg-white/35 transition-transform duration-700 group-hover:translate-x-[520%]"
+                />
+                {generating ? (
+                  <LoaderCircle className="relative h-5 w-5 animate-spin" aria-hidden="true" />
+                ) : hasOpenSuggestions ? (
+                  <RefreshCw className="relative h-5 w-5" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="relative h-5 w-5" aria-hidden="true" />
+                )}
+                <span className="relative">
+                  {generating
+                    ? 'Thinking of meals… you can use other pages meanwhile'
+                    : hasOpenSuggestions
+                      ? 'Regenerate recipes'
+                      : 'Generate recipes'}
+                </span>
+              </button>
+            </motion.div>
+            </LayoutGroup>
+          </fieldset>
+        </form>
+      </div>
 
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div role="tablist" aria-label="Recipe collections" className="flex flex-wrap gap-2">
-            {TABS.map((tab) => {
-              const Icon = tab.icon
-              const active = viewMode === tab.id
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => showTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                    active
-                      ? 'border-[#36583b] bg-[#36583b] text-white'
-                      : 'border-[#d8dfd2] bg-white text-[#4f5d50] hover:bg-[#edf2e8]'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{tab.label}</span>
-                </button>
-              )
-            })}
-          </div>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h2 className="m-0 text-2xl font-bold tracking-[-0.5px] text-[#253b2d]">Your recipes</h2>
 
           {viewMode === 'personal' && (
             <button
               type="button"
               onClick={openPersonalForm}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#e8b84a] px-3.5 py-1.5 text-xs font-semibold text-[#253b2d] transition-colors hover:bg-[#dcaa38]"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#36583b] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#2a462e]"
             >
               <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
               Add recipe
@@ -733,6 +726,37 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
               Match all selected tags
             </label>
           )}
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Recipe collections"
+          className="flex gap-1 overflow-x-auto rounded-2xl border border-[#dfe5d9] bg-[#f4f7f1] p-1"
+        >
+          {TABS.map((tab) => {
+            const Icon = tab.icon
+            const active = viewMode === tab.id
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => showTab(tab.id)}
+                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold whitespace-nowrap transition-all sm:text-sm ${
+                  active
+                    ? 'bg-white text-[#253b2d] shadow-sm ring-1 ring-[#e4e8de]'
+                    : 'text-[#5d6659] hover:bg-white/60 hover:text-[#253b2d]'
+                }`}
+              >
+                <Icon
+                  className={`h-4 w-4 ${active ? 'text-[#c8901f]' : 'text-[#81867c]'}`}
+                  aria-hidden="true"
+                />
+                <span>{tab.label}</span>
+              </button>
+            )
+          })}
         </div>
 
         {viewMode === 'history' && (
@@ -821,15 +845,24 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
         {loading ? (
           <div
             role="status"
-            className="rounded-2xl border border-[#e6ebe1] bg-white py-12 text-center text-sm text-[#697065]"
+            className="flex items-center justify-center gap-2 rounded-3xl border border-[#e6ebe1] bg-white py-12 text-sm text-[#697065]"
           >
+            <LoaderCircle className="h-4 w-4 animate-spin text-[#36583b]" aria-hidden="true" />
             Loading recipes...
           </div>
         ) : recipes.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[#dce3d5] bg-[#fbfaf6] px-4 py-10 text-center text-sm text-[#697065]">
-            {viewMode === 'history' && filterTags.length > 0
-              ? 'No cooked meals match these tags.'
-              : EMPTY_TEXT[viewMode]}
+          <div className="flex flex-col items-center gap-3 rounded-3xl border border-dashed border-[#dce3d5] bg-[#fbfaf6] px-6 py-12 text-center">
+            <span
+              aria-hidden="true"
+              className="flex h-14 w-14 rotate-3 items-center justify-center rounded-2xl bg-linear-to-br from-[#fdf3c8] to-[#f6dc8f] text-[#8c6a00] shadow-sm"
+            >
+              <EmptyIcon className="h-6 w-6" />
+            </span>
+            <p className="m-0 max-w-sm text-sm text-[#697065]">
+              {viewMode === 'history' && filterTags.length > 0
+                ? 'No cooked meals match these tags.'
+                : EMPTY_TEXT[viewMode]}
+            </p>
           </div>
         ) : (
           <div className="space-y-3">

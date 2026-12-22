@@ -13,6 +13,8 @@ const MOTION_ONLY_PROPS = new Set([
   'whileTap',
   'whileFocus',
   'variants',
+  'custom',
+  'layoutDependency',
 ])
 
 const cache = new Map()
@@ -39,3 +41,4 @@ export const motion = new Proxy(
 
 export const AnimatePresence = ({ children }) => createElement(Fragment, null, children)
 export const MotionConfig = ({ children }) => createElement(Fragment, null, children)
+export const LayoutGroup = ({ children }) => createElement(Fragment, null, children)

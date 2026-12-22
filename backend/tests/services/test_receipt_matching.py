@@ -39,8 +39,8 @@ def catalog():
 
 
 def extracted(name, catalog_item_id=None):
-    return ExtractedLine(raw_text=name.upper(), name=name, catalog_item_id=catalog_item_id,
-                         quantity=None, unit=None)
+    return ExtractedLine(raw_text=name.upper(), name=name, is_food=True,
+                         catalog_item_id=catalog_item_id, quantity=None, unit=None)
 
 
 # ---------- name_key ----------

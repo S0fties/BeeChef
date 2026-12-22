@@ -46,9 +46,9 @@ class FakeScanner:
         return self.lines
 
 
-def line(raw_text, name, catalog_item_id=None, quantity=None, unit=None):
+def line(raw_text, name, catalog_item_id=None, quantity=None, unit=None, is_food=True):
     return ExtractedLine(
-        raw_text=raw_text, name=name, catalog_item_id=catalog_item_id,
+        raw_text=raw_text, name=name, is_food=is_food, catalog_item_id=catalog_item_id,
         quantity=quantity, unit=unit,
     )
 
@@ -225,6 +225,24 @@ def test_scan_matches_lines_to_catalog_ingredients(
     assert f"{BANANA}: Banana [piece]" in scanner.catalog_listing
     assert "Turkish Coffee Pot" not in scanner.catalog_listing
     assert f"{BANANAS_DUPLICATE}:" not in scanner.catalog_listing
+
+
+def test_scan_never_matches_non_food_lines(client, member, storage, catalog, install_scanner):
+    _, headers = member
+    install_scanner(FakeScanner([
+        line("BANANA DISH SOAP 500ML", "Banana Dish Soap", BANANA, 500, "ml", is_food=False),
+        line("PLASTIC BAG", "Plastic Bag", None, 1, "piece", is_food=False),
+        line("MILK 1 L", "Milk", MILK, 1, "l"),
+    ]))
+    receipt_id = upload_id(client, headers)
+
+    response = scan(client, headers, receipt_id)
+
+    assert response.status_code == 200
+    soap, bag, milk = response.json()["candidates"]
+    assert (soap["is_food"], soap["matched_item_id"]) == (False, None)
+    assert (bag["is_food"], bag["matched_item_id"]) == (False, None)
+    assert (milk["is_food"], milk["matched_item_id"]) == (True, MILK)
 
 
 def test_scan_ignores_a_catalog_id_that_does_not_fit_the_name(
@@ -413,18 +431,98 @@ def test_confirm_duplicate_catalog_id_is_saved_as_original_item(
     assert [r.item_id for r in inventory_rows(db_session, household.id)] == [BANANA]
 
 
-def test_confirm_never_creates_catalog_items(client, db_session, member, storage, catalog):
+def test_confirm_adds_a_new_ingredient_to_catalog_and_inventory(
+    client, db_session, member, storage, catalog
+):
+    household, headers = member
+    receipt_id = upload_id(client, headers)
+
+    response = confirm(client, headers, receipt_id, [
+        {"new_item": {"name": "  Kombucha ", "category": "dairy_breakfast"},
+         "quantity": 473, "unit": "ml", "location": "fridge"},
+    ])
+
+    assert response.status_code == 200
+    created = db_session.query(Item).filter_by(name="Kombucha").one()
+    assert created.id > BANANAS_DUPLICATE  # user items live above the seeded range
+    assert (created.item_type, created.category, created.subcategory, created.default_unit) == (
+        ItemType.INGREDIENT, "DAIRY_BREAKFAST", "MILK_YOGURT", "ml"
+    )
+    rows = inventory_rows(db_session, household.id)
+    assert [(r.item_id, r.quantity, r.unit, r.location) for r in rows] == [
+        (created.id, 473, "ml", "fridge")
+    ]
+    assert response.json()["entries"][0]["item"]["name"] == "Kombucha"
+    assert stored_files(storage) == []
+
+
+def test_confirm_new_item_with_existing_name_reuses_catalog_item(
+    client, db_session, member, storage, catalog
+):
+    household, headers = member
+    receipt_id = upload_id(client, headers)
+    items_before = count_rows(db_session, Item)
+
+    response = confirm(client, headers, receipt_id, [
+        {"new_item": {"name": "bananas", "category": "FRUIT"}, "quantity": 2, "unit": "piece"},
+    ])
+
+    assert response.status_code == 200
+    assert count_rows(db_session, Item) == items_before
+    assert [r.item_id for r in inventory_rows(db_session, household.id)] == [BANANA]
+
+
+def test_confirm_same_new_item_on_two_lines_is_created_once(
+    client, db_session, member, storage, catalog
+):
+    household, headers = member
+    receipt_id = upload_id(client, headers)
+    items_before = count_rows(db_session, Item)
+    kombucha = {"new_item": {"name": "Kombucha", "category": "DAIRY_BREAKFAST"},
+                "quantity": 1, "unit": "piece"}
+    tempeh = {"new_item": {"name": "Tempeh", "category": "GRAIN_LEGUME"},
+              "quantity": 1, "unit": "pack"}
+
+    response = confirm(client, headers, receipt_id, [kombucha, tempeh, kombucha])
+
+    assert response.status_code == 200
+    assert count_rows(db_session, Item) == items_before + 2
+    rows = inventory_rows(db_session, household.id)
+    assert sorted(r.quantity for r in rows) == [1, 2]
+
+
+def test_confirm_new_item_named_like_an_appliance_is_rejected(
+    client, db_session, member, storage, catalog
+):
+    household, headers = member
+    receipt_id = upload_id(client, headers)
+    items_before = count_rows(db_session, Item)
+
+    response = confirm(client, headers, receipt_id, [
+        {"item_id": BANANA, "quantity": 1, "unit": "piece"},
+        {"new_item": {"name": "turkish coffee pot", "category": "VEGETABLE"}},
+    ])
+
+    assert response.status_code == 409
+    assert "No receipt items were added" in response.json()["detail"]
+    assert count_rows(db_session, Item) == items_before
+    assert inventory_rows(db_session, household.id) == []
+
+
+@pytest.mark.parametrize("item", [
+    {"item_id": BANANA, "new_item": {"name": "Kombucha", "category": "FRUIT"}},
+    {"quantity": 1},
+    {"new_item": {"name": "Kombucha", "category": "COOKING_APPLIANCE"}},
+    {"new_item": {"name": "   ", "category": "FRUIT"}},
+])
+def test_confirm_rejects_invalid_item_choice(client, db_session, member, storage, catalog, item):
     _, headers = member
     receipt_id = upload_id(client, headers)
     items_before = count_rows(db_session, Item)
 
-    response = client.post(
-        f"/api/v1/receipts/{receipt_id}/confirm",
-        headers=headers,
-        json={"items": [{"new_item_name": "Kombucha", "new_item_category": "DAIRY_BREAKFAST"}]},
-    )
+    response = confirm(client, headers, receipt_id, [item])
 
-    assert response.status_code == 400
+    assert response.status_code == 400  # the app reports validation errors as 400
     assert count_rows(db_session, Item) == items_before
 
 
@@ -479,13 +577,17 @@ def test_confirm_failure_rolls_back_every_item_and_keeps_receipt(
     db_session.commit()
     receipt_id = upload_id(client, headers)
 
+    items_before = count_rows(db_session, Item)
+
     response = confirm(client, headers, receipt_id, [
         {"item_id": BANANA, "quantity": 3, "unit": "piece"},
+        {"new_item": {"name": "Kombucha", "category": "DAIRY_BREAKFAST"}},
         {"item_id": MILK, "quantity": 1, "unit": "l"},  # stored in "pack": cannot convert
     ])
 
     assert response.status_code == 409
     assert "No receipt items were added" in response.json()["detail"]
+    assert count_rows(db_session, Item) == items_before  # the new item is rolled back too
     rows = inventory_rows(db_session, household.id)
     assert [(r.item_id, r.quantity, r.unit) for r in rows] == [(MILK, 1, "pack")]
     assert len(stored_files(storage)) == 1  # kept so the user can fix and retry

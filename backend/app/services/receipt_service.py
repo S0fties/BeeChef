@@ -1,8 +1,9 @@
 """validate and store the receipt, extract candidates, add confirmed items.
 
 Every receipt line is matched to an existing catalog ingredient (singular/plural-insensitive;
-original items win over duplicates). Appliances are never matched. Lines with no catalog
-match are not added, and receipts never create catalog items.
+original items win over duplicates). Appliances are never matched. A line with no catalog
+match is added only if the user links it to a catalog item or names it as a new ingredient;
+new ingredients are created in the catalog when the receipt is confirmed, never while scanning.
 """
 
 import difflib
@@ -10,7 +11,7 @@ import re
 from uuid import UUID
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -18,6 +19,7 @@ from app.core.config import settings
 from app.models.inventory_entry import InventoryEntry
 from app.models.item import Item, ItemType
 from app.schemas.receipt import (
+    NEW_ITEM_CATEGORIES,
     ReceiptCandidate,
     ReceiptConfirmItem,
     ReceiptConfirmResponse,
@@ -25,7 +27,7 @@ from app.schemas.receipt import (
     ReceiptUploadResponse,
 )
 from app.services.image_validation import sniff_image_type
-from app.services.inventory_service import _serialize_inventory_entry
+from app.services.inventory_service import _serialize_inventory_entry, next_custom_item_id
 from app.services.receipt_scanner import (
     ExtractedLine,
     NotAReceiptError,
@@ -119,6 +121,11 @@ class CatalogIndex:
             self.by_key.setdefault(name_key(item.name), item)
         self.items = sorted(self.by_key.values(), key=lambda i: i.id)
         self.by_id = {item.id: item for item in items}
+
+    def add(self, item: Item) -> None:
+        """Register an item created during this request, so later lines can reuse it."""
+        self.by_key.setdefault(name_key(item.name), item)
+        self.by_id[item.id] = item
 
     def canonical(self, item: Item) -> Item:
         """Map a duplicate (e.g. 99001 "Bananas") to the original (13001 "Banana")."""
@@ -235,13 +242,15 @@ def scan_receipt(
 
     candidates = []
     for index, line in enumerate(lines):
-        item = _match_line(line, catalog)
+        # Non-food lines (detergent, bags, ...) are never matched, even by a similar name.
+        item = _match_line(line, catalog) if line.is_food else None
         quantity, unit = normalize_amount(item, line.quantity, line.unit, line.raw_text)
         candidates.append(
             ReceiptCandidate(
                 candidate_id=index,
                 raw_text=line.raw_text,
                 extracted_name=line.name,
+                is_food=line.is_food,
                 quantity=quantity,
                 unit=unit,
                 matched_item_id=item.id if item else None,
@@ -253,13 +262,47 @@ def scan_receipt(
 
 # ---------- Step 6 / A2 / E3: confirm ----------
 
-def _resolve_item(catalog: CatalogIndex, c: ReceiptConfirmItem) -> Item:
-    """Only existing catalog ingredients can be added; duplicates resolve to the original item."""
+def _create_new_item(db: Session, catalog: CatalogIndex, c: ReceiptConfirmItem) -> Item:
+    """Find or create the ingredient the user named for an unmatched receipt line.
+
+    A name the catalog already has (singular/plural-insensitive) reuses that item, so
+    "Bananas" never becomes a second banana. The item is only flushed here; it is
+    committed together with the inventory update, or rolled back with it.
+    """
+    name = c.new_item.name
+    existing = catalog.find_by_name(name, fuzzy=False)
+    if existing is not None:
+        return existing
+    if db.scalar(select(Item.id).where(func.lower(Item.name) == name.lower())) is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"'{name}' already exists in the catalog but is not an ingredient. "
+            "Choose another name. No receipt items were added.",
+        )
+    category = c.new_item.category
+    item = Item(
+        id=next_custom_item_id(db),
+        name=name,
+        item_type=ItemType.INGREDIENT,
+        category=category,
+        subcategory=NEW_ITEM_CATEGORIES[category],
+        default_unit=c.unit or "piece",
+    )
+    db.add(item)
+    db.flush()  # autoflush is off: the next new item's id and the entry's FK need this row
+    catalog.add(item)
+    return item
+
+
+def _resolve_item(db: Session, catalog: CatalogIndex, c: ReceiptConfirmItem) -> Item:
+    """Existing catalog ingredients (duplicates resolve to the original) or a new ingredient."""
+    if c.new_item is not None:
+        return _create_new_item(db, catalog, c)
     item = catalog.by_id.get(c.item_id)
     if item is None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            f"Item {c.item_id} is not an ingredient in the catalog. Only catalog ingredients "
+            f"Item {c.item_id} is not an ingredient in the catalog. Only ingredients "
             "can be added from a receipt. No receipt items were added.",
         )
     return catalog.canonical(item)
@@ -306,7 +349,9 @@ def confirm_receipt_items(
     receipt_id: UUID,
     items: list[ReceiptConfirmItem],
 ) -> ReceiptConfirmResponse:
-    """Add only the confirmed catalog items, atomically (all or none), then delete the receipt.
+    """Add only the confirmed items, atomically (all or none), then delete the receipt.
+
+    New ingredients the user named are created in the same transaction.
 
     On failure (E3) the transaction is rolled back and the receipt is kept so the user
     can fix the problem and confirm again.
@@ -319,7 +364,7 @@ def confirm_receipt_items(
     touched: dict[int, tuple[InventoryEntry, Item]] = {}
     try:
         for c in items:
-            item = _resolve_item(catalog, c)
+            item = _resolve_item(db, catalog, c)
             if item.id in touched:  # duplicate receipt lines (autoflush is off)
                 entry = touched[item.id][0]
             else:

@@ -10,6 +10,7 @@ import * as recipesApi from '../src/api/recipes.js'
 import { useHouseholds } from '../src/hooks/useHouseholds.js'
 import { useCatalogItems } from '../src/hooks/useCatalogItems.js'
 import { api } from '../src/services/api'
+import { get_user_photo } from '../src/api/user_pp.js'
 
 vi.mock('framer-motion', async () => import('./helpers/mockFramerMotion.jsx'))
 
@@ -29,6 +30,10 @@ vi.mock('../src/hooks/useCatalogItems.js', () => ({
 
 vi.mock('../src/services/api', () => ({
   api: { listHouseholdMembers: vi.fn() },
+}))
+
+vi.mock('../src/api/user_pp.js', () => ({
+  get_user_photo: vi.fn(),
 }))
 
 vi.mock('../src/api/recipes.js', async (importOriginal) => {
@@ -180,6 +185,12 @@ const DEFAULT_PAYLOAD = {
   max_prep_minutes: null,
 }
 
+// The meal type is required; "Surprise me" sends no meal-type filter.
+const chooseMeal = (user, name = /^Surprise me/) => user.click(screen.getByRole('radio', { name }))
+
+// The diets start closed.
+const openSection = (user, name) => user.click(screen.getByRole('button', { name }))
+
 describe('RecipeGeneratorPage', () => {
   it('opens on "In progress" with the suggestions waiting for a decision', async () => {
     renderPage()
@@ -213,20 +224,144 @@ describe('RecipeGeneratorPage', () => {
   it('lists household members as unselected toggle buttons', async () => {
     renderPage()
 
-    const bee = await screen.findByRole('button', { name: /Bee Chef/ })
-    const sam = screen.getByRole('button', { name: /Sam Cook/ })
+    const bee = await screen.findByRole('button', { name: /beechef/ })
+    const sam = screen.getByRole('button', { name: /samcook/ })
 
     expect(api.listHouseholdMembers).toHaveBeenCalledWith(HOUSE.id)
     expect(bee).toHaveAttribute('aria-pressed', 'false')
     expect(sam).toHaveAttribute('aria-pressed', 'false')
+    // Only the user name is shown, not the full name.
+    expect(bee).toHaveTextContent('beechef')
+    expect(screen.queryByText(/Bee Chef/)).not.toBeInTheDocument()
   })
 
-  it('generates with the default options when nothing is chosen', async () => {
+  it('shows profile photos of members who have one, and an initial for the rest', async () => {
+    api.listHouseholdMembers.mockResolvedValue([
+      { ...HOUSE_MEMBERS[0], has_photo: false },
+      { ...HOUSE_MEMBERS[1], has_photo: true },
+    ])
+    get_user_photo.mockResolvedValue(new Blob(['png'], { type: 'image/png' }))
+    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:sam'), revokeObjectURL: vi.fn() })
+
+    renderPage()
+    const sam = await screen.findByRole('button', { name: /samcook/ })
+
+    await waitFor(() => expect(sam.querySelector('img')).toHaveAttribute('src', 'blob:sam'))
+    expect(get_user_photo).toHaveBeenCalledTimes(1)
+    expect(get_user_photo).toHaveBeenCalledWith(2)
+    const bee = screen.getByRole('button', { name: /beechef/ })
+    expect(bee.querySelector('img')).toBeNull()
+    expect(bee).toHaveTextContent('B')
+    vi.unstubAllGlobals()
+  })
+
+  it('requires a meal type card before generating, with "Surprise me" as one choice', async () => {
+    const user = userEvent.setup()
+    recipesApi.generateRecipe.mockResolvedValue([SOUP])
+    renderPage()
+    await screen.findByText('Chickpea Bowl')
+
+    const group = screen.getByRole('radiogroup', { name: 'Meal type' })
+    const cards = within(group).getAllByRole('radio')
+    expect(cards).toHaveLength(13) // "Surprise me" + 12 meal types
+    expect(cards.every((card) => !card.checked)).toBe(true)
+
+    await user.click(screen.getByRole('button', { name: /Regenerate recipes/ }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose a meal type')
+    expect(group).toHaveAttribute('aria-invalid', 'true')
+    expect(recipesApi.generateRecipe).not.toHaveBeenCalled()
+
+    await chooseMeal(user, 'Breakfast')
+    expect(screen.getByRole('group', { name: 'Meal type' })).toHaveTextContent('Breakfast')
+    expect(screen.queryByText(/Choose a meal type,/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Regenerate recipes/ }))
+    await waitFor(() => {
+      expect(recipesApi.generateRecipe).toHaveBeenCalledWith({
+        ...DEFAULT_PAYLOAD,
+        meal_types: ['breakfast'],
+      })
+    })
+  })
+
+  it('folds the cards into the chosen one, and "Change" brings them all back', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('Chickpea Bowl')
+
+    await chooseMeal(user, 'Dessert only')
+
+    // Only the chosen meal is left, shown big, with a way back to the cards.
+    const chosen = screen.getByRole('group', { name: 'Meal type' })
+    expect(chosen).toHaveTextContent('You picked')
+    expect(chosen).toHaveTextContent('Dessert only')
+    expect(screen.queryByRole('radiogroup', { name: 'Meal type' })).not.toBeInTheDocument()
+    expect(screen.queryAllByRole('radio')).toHaveLength(0)
+    const change = screen.getByRole('button', { name: 'Change meal type' })
+    expect(change).toHaveFocus()
+
+    await user.click(change)
+
+    const group = screen.getByRole('radiogroup', { name: 'Meal type' })
+    expect(within(group).getAllByRole('radio')).toHaveLength(13)
+    expect(screen.getByRole('radio', { name: 'Dessert only' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'Dessert only' })).toHaveFocus()
+    expect(screen.queryByRole('button', { name: 'Change meal type' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the cards open while moving through them with the arrow keys; Enter picks', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('Chickpea Bowl')
+
+    screen.getByRole('radio', { name: /^Surprise me/ }).focus()
+    await user.keyboard('{ArrowRight}{ArrowRight}')
+    expect(screen.getByRole('radiogroup', { name: 'Meal type' })).toBeInTheDocument()
+    const checked = screen.getAllByRole('radio').find((radio) => radio.checked)
+    expect(checked).toBeDefined()
+
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('radiogroup', { name: 'Meal type' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change meal type' })).toHaveFocus()
+    expect(recipesApi.generateRecipe).not.toHaveBeenCalled() // Enter did not submit
+  })
+
+  it('shows the members first and the meal types right below them', async () => {
+    renderPage()
+    const members = await screen.findByRole('group', { name: 'Household members' })
+    const mealTypes = screen.getByRole('radiogroup', { name: 'Meal type' })
+
+    expect(members.compareDocumentPosition(mealTypes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('labels the steps plainly, with no request summary above the button', async () => {
+    renderPage()
+    await screen.findByText('Chickpea Bowl')
+
+    expect(screen.getByRole('heading', { name: 'Cook for' })).toBeInTheDocument()
+    expect(screen.queryByText(/saved dietary preferences/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Your request' })).not.toBeInTheDocument()
+    expect(screen.queryByText('No meal type yet')).not.toBeInTheDocument()
+  })
+
+  it('keeps the inventory constraints open, without descriptions, and the diets closed', async () => {
+    renderPage()
+    await screen.findByText('Chickpea Bowl')
+
+    const constraints = screen.getByRole('group', { name: 'Inventory constraints' })
+    expect(within(constraints).getByLabelText('Ignore missing ingredients')).toBeInTheDocument()
+    expect(within(constraints).getByLabelText('Ignore missing appliances')).toBeInTheDocument()
+    expect(screen.queryByText(/marked “Missing”/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Inventory constraints/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Diets/ })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('generates with the default options when only "Surprise me" is chosen', async () => {
     const user = userEvent.setup()
     recipesApi.generateRecipe.mockResolvedValue([BOWL, PASTA, SOUP])
 
     renderPage()
     await screen.findByText('Chickpea Bowl')
+    await chooseMeal(user)
     await user.click(screen.getByRole('button', { name: /Regenerate recipes/ }))
 
     await waitFor(() => {
@@ -242,21 +377,19 @@ describe('RecipeGeneratorPage', () => {
     recipesApi.generateRecipe.mockResolvedValue([SOUP])
 
     renderPage()
-    const sam = await screen.findByRole('button', { name: /Sam Cook/ })
+    const sam = await screen.findByRole('button', { name: /samcook/ })
     await user.click(sam)
 
+    await openSection(user, /^Diets/)
     await user.click(screen.getByLabelText('Vegan'))
     await user.click(screen.getByLabelText('Gluten-free'))
-    await user.click(screen.getByLabelText('Soup only'))
-    await user.click(screen.getByLabelText('Stews'))
-    await user.click(screen.getByLabelText('Breakfast'))
-    await user.click(screen.getByLabelText('Light meals'))
     await user.click(screen.getByLabelText(/Ignore missing ingredients/))
     await user.click(screen.getByLabelText(/Ignore missing appliances/))
     await user.click(screen.getByRole('button', { name: 'More servings' }))
     await user.click(screen.getByRole('button', { name: 'More servings' }))
     await user.selectOptions(screen.getByLabelText('Cooking time'), '30')
 
+    await chooseMeal(user, 'Soup only')
     await user.click(screen.getByRole('button', { name: /Regenerate recipes/ }))
 
     await waitFor(() => {
@@ -264,7 +397,7 @@ describe('RecipeGeneratorPage', () => {
         ...DEFAULT_PAYLOAD,
         member_ids: [2],
         diets: ['vegan', 'gluten_free'],
-        meal_types: ['soup', 'stew', 'breakfast', 'light'],
+        meal_types: ['soup'],
         allow_missing_ingredients: true,
         allow_missing_appliances: true,
         servings: 4,
@@ -273,33 +406,26 @@ describe('RecipeGeneratorPage', () => {
     })
   })
 
-  it('shows six diet shortcuts and the rest of the profile diets on demand', async () => {
+  it('opens every diet at once when the diets are expanded', async () => {
     const user = userEvent.setup()
     recipesApi.generateRecipe.mockResolvedValue([SOUP])
     renderPage()
     await screen.findByText('Chickpea Bowl')
 
+    // The diets start closed.
+    expect(screen.queryByLabelText('Ketogenic')).not.toBeInTheDocument()
+    await openSection(user, /^Diets/)
     expect(screen.getByLabelText('Ketogenic')).toBeInTheDocument()
-    expect(screen.getByLabelText('Mediterranean')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Pescatarian')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Pescatarian')).toBeInTheDocument()
+    expect(screen.getByLabelText('Low FODMAP')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Show more/ })).not.toBeInTheDocument()
 
-    const toggle = screen.getByRole('button', { name: 'Show more' })
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    await user.click(toggle)
-    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
     await user.click(screen.getByLabelText('Pescatarian'))
     await user.click(screen.getByLabelText('Low FODMAP'))
+    await openSection(user, /^Diets/)
+    expect(screen.getByRole('button', { name: /^Diets/ })).toHaveTextContent('2 selected')
 
-    // Collapsing keeps the ticked diets in view.
-    await user.click(screen.getByRole('button', { name: 'Show less' }))
-    expect(screen.getByLabelText('Pescatarian')).toBeChecked()
-    expect(screen.getByLabelText('Low FODMAP')).toBeChecked()
-    expect(screen.queryByLabelText('Paleo')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Show more' })).toBeInTheDocument()
-
+    await chooseMeal(user)
     await user.click(screen.getByRole('button', { name: /Regenerate recipes/ }))
     await waitFor(() => {
       expect(recipesApi.generateRecipe).toHaveBeenCalledWith({
@@ -322,6 +448,7 @@ describe('RecipeGeneratorPage', () => {
     await screen.findByText('Chickpea Bowl')
     expect(screen.getByRole('button', { name: 'Choose household' })).toBeEnabled()
 
+    await chooseMeal(user)
     await user.click(screen.getByRole('button', { name: /Regenerate recipes/ }))
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Choose household' })).toBeDisabled(),
@@ -341,6 +468,7 @@ describe('RecipeGeneratorPage', () => {
 
     renderPage()
     await screen.findByText('Chickpea Bowl')
+    await chooseMeal(user)
     await user.click(screen.getByRole('button', { name: /Regenerate recipes/ }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Your inventory was not changed.')
@@ -352,17 +480,18 @@ describe('RecipeGeneratorPage', () => {
     recipesApi.generateRecipe.mockResolvedValue([SOUP])
 
     const { rerenderPage } = renderPage()
-    await user.click(await screen.findByRole('button', { name: /Sam Cook/ }))
+    await user.click(await screen.findByRole('button', { name: /samcook/ }))
 
     mockHouseholds(OTHER_HOUSE, [HOUSE, OTHER_HOUSE])
     rerenderPage()
 
     // Sam is a member of both houses, but the selection belongs to the first one.
-    const sam = await screen.findByRole('button', { name: /Sam Cook/ })
-    await screen.findByRole('button', { name: /Ada Baker/ })
+    const sam = await screen.findByRole('button', { name: /samcook/ })
+    await screen.findByRole('button', { name: /adabaker/ })
     expect(api.listHouseholdMembers).toHaveBeenCalledWith(OTHER_HOUSE.id)
     expect(sam).toHaveAttribute('aria-pressed', 'false')
 
+    await chooseMeal(user)
     await user.click(screen.getByRole('button', { name: /Generate recipes/ }))
 
     await waitFor(() => {
@@ -659,6 +788,7 @@ describe('RecipeGeneratorPage', () => {
     renderWithOtherPage()
     await screen.findByText('Chickpea Bowl')
 
+    await chooseMeal(user)
     await user.click(screen.getByRole('button', { name: /Regenerate recipes/ }))
     expect(await screen.findByText(/Thinking of meals/)).toBeInTheDocument()
 
@@ -692,6 +822,7 @@ describe('RecipeGeneratorPage', () => {
     )
     renderWithOtherPage()
     await screen.findByText('Chickpea Bowl')
+    await chooseMeal(user)
     await user.click(screen.getByRole('button', { name: /Regenerate recipes/ }))
     await user.click(screen.getByRole('link', { name: 'Go to inventory' }))
 

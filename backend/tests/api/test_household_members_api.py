@@ -5,6 +5,7 @@ from sqlalchemy import select
 
 from app.models.household import Household
 from app.models.household_member import HouseholdMember, HouseholdRole
+from app.models.user_pp import UserPP
 from tests.helpers import (
     add_friendship,
     add_household,
@@ -72,6 +73,7 @@ def test_list_members_returns_profile_fields_and_roles(client, db_session):
             "name": "Alex",
             "surname": "Owner",
             "role": "owner",
+            "has_photo": False,
         },
         {
             "user_id": member_id,
@@ -79,8 +81,26 @@ def test_list_members_returns_profile_fields_and_roles(client, db_session):
             "name": "Maya",
             "surname": "Member",
             "role": "member",
+            "has_photo": False,
         },
     ]
+
+
+def test_list_members_says_who_has_a_profile_photo(client, db_session):
+    owner_id, headers = register_and_login(client, email="owner@example.com")
+    member_id, _ = register_and_login(client, email="member@example.com")
+    household = add_household(db_session, owner_id)
+    add_member(db_session, member_id, household.id)
+    db_session.add(UserPP(user_id=member_id, photo_data=b"\x89PNG", mime_type="image/png"))
+    db_session.commit()
+
+    response = client.get(members_url(household.id), headers=headers)
+
+    assert response.status_code == 200
+    assert {m["user_id"]: m["has_photo"] for m in response.json()} == {
+        owner_id: False,
+        member_id: True,
+    }
 
 
 def test_list_members_does_not_expose_emails(client, db_session):

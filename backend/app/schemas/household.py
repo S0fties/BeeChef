@@ -53,3 +53,5 @@ class HouseholdMemberRead(BaseModel):
     name: str
     surname: str
     role: HouseholdRole
+    # The photo itself is served by GET /api/v1/user-pp/{user_id}.
+    has_photo: bool = False
