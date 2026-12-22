@@ -1,10 +1,11 @@
 # Performance test report
 
-Measured on 23 December 2026 on `main` at e0a3fc9.
+Measured on 23 December 2026 on `main` at e0a3fc9. The page results also include #117.
 
 **Result:** BeeChef meets NFR-02 (95% of non-AI actions within 2 seconds, and we also expect
 fewer than 1% errors) at normal load, and still does with 500 users at the same time.
 The tests found one serious problem, a complete freeze at 200 users, which #113 fixed.
+They also showed content moving around while two pages load, which #117 fixes.
 
 ## Load tests
 
@@ -52,15 +53,28 @@ empty cache. Median of 5 runs. A layout shift up to 0.1 is good, above 0.25 is p
 
 | Page | Performance | Accessibility | Largest content | Layout shift | Download |
 | --- | --- | --- | --- | --- | --- |
-| Social | 97 | 96 | 2.6 s | 0.007 | 2.2 MB |
-| My Houses | 92 | 96 | 2.7 s | 0.124 | 0.4 MB |
-| Inventory | 97 | 100 | 2.6 s | 0.007 | 0.5 MB |
-| Shopping list | 96 | 100 | 2.7 s | 0.040 | 0.3 MB |
-| Recipe generator | **73** | 96 | 2.8 s | **0.612** | 0.4 MB |
-| Profile | 97 | 95 | 2.6 s | 0.000 | 0.3 MB |
+| Social | 79 | 96 | 5.9 s | 0.000 | 2.2 MB |
+| My Houses | 96 | 95 | 2.7 s | 0.000 | 0.4 MB |
+| Inventory | 96 | 97 | 2.7 s | 0.000 | 0.5 MB |
+| Shopping list | 95 | 100 | 2.8 s | 0.040 | 0.3 MB |
+| Recipe generator | 96 | 96 | 2.8 s | 0.000 | 0.4 MB |
+| Profile | 96 | 95 | 2.5 s | 0.000 | 0.3 MB |
 
-**Recipe generator:** content moves down while the page loads, so a user can tap the wrong
-thing. My Houses has a smaller shift of the same kind.
+### Before and after #117
+
+Content moved down while the page loaded, so a user could tap the wrong thing.
+
+| Page | Performance before | After | Layout shift before | After |
+| --- | --- | --- | --- | --- |
+| Recipe generator | 73 | 96 | 0.612 | 0.000 |
+| My Houses | 92 | 96 | 0.124 | 0.000 |
+| Social | 97 | 79 | 0.007 | 0.000 |
+
+**Social:** the 97 was misleading. The largest text on the screen was the install banner, so
+Lighthouse timed the banner and not the feed. The banner no longer appears on the open page,
+and now the first post is timed. In a separate check with a really slowed connection, the
+page started to show at the same time in both versions (2.7 s) and the first post was there
+after 4.3 s. The feed downloads 2.2 MB, mostly photos, so smaller photos are the next step.
 
 ## How far the numbers go
 
