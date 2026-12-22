@@ -141,7 +141,7 @@ function RecipeGeneratorPage() {
   const [personalFormOpen, setPersonalFormOpen] = useState(false)
   const [personalEditingId, setPersonalEditingId] = useState(null)
 
-const { activeHousehold, setSwitchLocked } = useActiveHousehold()
+  const { activeHousehold, loading: householdsLoading, setSwitchLocked } = useActiveHousehold()
 
   // Members of the active house. The result remembers which request it answers,
   // so a stale list is never shown for another house while the new one loads.
@@ -154,6 +154,9 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
   const householdId = activeHousehold?.id ?? null
   const membersKey = householdId === null ? null : `${householdId}:${membersRefresh}`
   const membersLoading = membersKey !== null && membersResult.key !== membersKey
+  // The form keeps its place but stays invisible until the first member list is there;
+  // otherwise "Cook for" would push the meal types down while the user reaches for them.
+  const formReady = !householdsLoading && (membersKey === null || membersResult.key !== null)
   const selectedMemberIds = selection.householdId === householdId ? selection.ids : []
 
   useEffect(() => {
@@ -470,7 +473,16 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
           aria-label="Recipe request"
           className="relative mx-2 -mt-12 rounded-3xl border border-[#e4e8de] bg-white p-5 shadow-[0_18px_45px_-20px_rgba(37,59,45,0.35)] sm:mx-5 sm:p-7"
         >
-          <fieldset disabled={generating} className="m-0 min-w-0 border-0 p-0">
+          {!formReady && (
+            <div className="absolute inset-x-0 top-16 flex justify-center text-[#52704d]">
+              <LoaderCircle aria-label="Loading the form" size={26} className="animate-spin" />
+            </div>
+          )}
+          <fieldset
+            disabled={generating}
+            className="m-0 min-w-0 border-0 p-0"
+            style={formReady ? undefined : { visibility: 'hidden' }}
+          >
             {/* One layout group: when the meal cards fold or unfold, the parts below glide. */}
             <LayoutGroup>
             {activeHousehold && (
@@ -541,7 +553,7 @@ const { activeHousehold, setSwitchLocked } = useActiveHousehold()
               )}
             </FormStep>
 
-            <motion.div layout="position" transition={LAYOUT_SPRING}>
+            <motion.div layout={formReady ? 'position' : false} transition={LAYOUT_SPRING}>
             <FormStep title="Fine-tune" last>
               <div className="space-y-5">
                 <CollapsibleSection
