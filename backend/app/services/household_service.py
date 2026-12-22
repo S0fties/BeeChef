@@ -123,6 +123,20 @@ def list_members(db: Session, membership: HouseholdMember) -> list[HouseholdMemb
     ]
 
 
+def leave_household(db: Session, membership: HouseholdMember) -> None:
+    """End the current user's own membership; what they added to the house stays.
+
+    The owner cannot leave, because a household must always keep its owner.
+    """
+    if membership.role == HouseholdRole.OWNER:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "The admin cannot leave the household. You can delete it instead.",
+        )
+    db.delete(membership)
+    db.commit()
+
+
 def remove_member(db: Session, membership: HouseholdMember, user_id: int) -> None:
     """Remove a user from the owner's household.
 
