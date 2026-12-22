@@ -1,8 +1,12 @@
+import { useCallback, useState } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
 import { RecipeCard } from '../recipes'
+import CommentsSheet from './CommentsSheet.jsx'
+import PersonLink from './PersonLink.jsx'
 import PhotoCarousel from './PhotoCarousel.jsx'
 import PostReactionBar from './PostReactionBar.jsx'
 import { useAuthorizedImages } from '../../hooks/useAuthorizedImages'
+import { useNearScreen } from '../../hooks/useNearScreen'
 import { toSharedRecipeCardData } from '../../utils/sharedRecipeCard'
 import { formatTimeAgo } from '../../utils/timeAgo'
 
@@ -14,14 +18,21 @@ function MealPostCard({
   onReact,
   reactionPending = false,
   reactionFailed = false,
+  onCommentCountChange,
 }) {
   const { author, recipe } = post
-  const fullName = [author.name, author.surname].filter(Boolean).join(' ')
-  const initial = (author.name || author.user_name).charAt(0).toUpperCase()
-  const photos = useAuthorizedImages(post.image_urls)
+  // Photos further down the feed wait until the reader gets close to them.
+  const [cardRef, isNear] = useNearScreen()
+  const photos = useAuthorizedImages(post.image_urls, isNear)
   // The card cover is only ever the recipe's own photo; post photos stay in
   // the gallery, and a recipe without a photo keeps the card's placeholder.
-  const [recipeCover] = useAuthorizedImages(recipe.photo_url ? [recipe.photo_url] : [])
+  const [recipeCover] = useAuthorizedImages(
+    recipe.photo_url ? [recipe.photo_url] : [],
+    isNear,
+  )
+
+  const [commentsOpen, setCommentsOpen] = useState(false)
+  const closeComments = useCallback(() => setCommentsOpen(false), [])
 
   // Double tapping a photo only ever likes, as in most photo apps; it never
   // takes a like back.
@@ -30,20 +41,13 @@ function MealPostCard({
   }
 
   return (
-    <article aria-label={recipe.title} className="border-b border-[#e9e9df] py-5">
+    <article
+      ref={cardRef}
+      aria-label={recipe.title}
+      className="border-b border-[#e9e9df] py-5"
+    >
       <header className="flex items-center gap-3">
-        <div
-          aria-hidden="true"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#edf2e8] font-bold text-[#456346]"
-        >
-          {initial}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="m-0 truncate text-sm font-semibold text-[#2e4433]">
-            {fullName || author.user_name}
-          </p>
-          <p className="m-0 truncate text-xs text-[#81867c]">@{author.user_name}</p>
-        </div>
+        <PersonLink person={author} avatarClassName="h-10 w-10" />
         <time
           dateTime={post.created_at}
           title={new Date(post.created_at).toLocaleString()}
@@ -93,6 +97,8 @@ function MealPostCard({
       <RecipeCard
         className="mt-3"
         recipe={toSharedRecipeCardData(recipe, recipeCover?.src)}
+        expandMode="modal"
+        hideEmptyCover={!recipe.photo_url}
       />
 
       {onReact && (
@@ -101,6 +107,16 @@ function MealPostCard({
           pending={reactionPending}
           failed={reactionFailed}
           onReact={(reaction) => onReact(post, reaction)}
+          commentCount={post.comment_count}
+          onOpenComments={onCommentCountChange ? () => setCommentsOpen(true) : undefined}
+        />
+      )}
+
+      {commentsOpen && (
+        <CommentsSheet
+          postId={post.id}
+          onCountChange={(change) => onCommentCountChange(post.id, change)}
+          onClose={closeComments}
         />
       )}
     </article>

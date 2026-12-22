@@ -174,6 +174,11 @@ export const api = {
     { method: "DELETE" },
   ),
 
+  // Anyone's public profile, and the meals they shared (paged like the feeds).
+  getUserProfile: (userId) => request(`/api/v1/users/${userId}`),
+  listUserPosts: (userId, options) =>
+    request(`/api/v1/users/${userId}/posts${feedQuery(options)}`),
+
   // Global Feed, newest first. Pass the previous page's next_before_id as beforeId.
   listMealPosts: (options) => request(`/api/v1/posts${feedQuery(options)}`),
   // Friends Feed: accepted friends' posts and your own, paged like the Global Feed.
@@ -189,6 +194,15 @@ export const api = {
   removePostReaction: (postId) => request(`/api/v1/posts/${postId}/reaction`, {
     method: "DELETE",
   }),
+  // A post's comments, newest first, paged like the feeds.
+  listComments: (postId, options) =>
+    request(`/api/v1/posts/${postId}/comments${feedQuery(options)}`),
+  addComment: (postId, body) => request(`/api/v1/posts/${postId}/comments`, {
+    method: "POST",
+    body: { body },
+  }),
+  deleteComment: (postId, commentId) =>
+    request(`/api/v1/posts/${postId}/comments/${commentId}`, { method: "DELETE" }),
   fetchImage: (path)       => requestBlob(path),
   // A post shares one recipe; photos are optional and moderated by the backend.
   publishMealPost: (meal)  => request("/api/v1/posts", {

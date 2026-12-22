@@ -7,13 +7,13 @@ from sqlalchemy.orm import Session
 from app.models.household import Household
 from app.models.household_member import HouseholdMember, HouseholdRole
 from app.models.user import User
-from app.models.user_pp import UserPP
 from app.schemas.household import (
     HouseholdCreate,
     HouseholdMemberRead,
     HouseholdRead,
     HouseholdUpdate,
 )
+from app.services import user_pp_service
 
 
 def _to_read(household: Household, role: HouseholdRole) -> HouseholdRead:
@@ -109,12 +109,7 @@ def list_members(db: Session, membership: HouseholdMember) -> list[HouseholdMemb
         .where(HouseholdMember.household_id == membership.household_id)
         .order_by(owner_first, HouseholdMember.id.asc())
     ).all()
-    user_ids = [user.id for user, _ in rows]
-    with_photo = (
-        set(db.scalars(select(UserPP.user_id).where(UserPP.user_id.in_(user_ids))))
-        if user_ids
-        else set()
-    )
+    with_photo = user_pp_service.ids_with_photo(db, (user.id for user, _ in rows))
     return [
         HouseholdMemberRead(
             user_id=user.id,

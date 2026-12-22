@@ -104,6 +104,16 @@ export function useMealFeed(fetchPage, { enabled = true } = {}) {
     )
   }, [])
 
+  const changeCommentCount = useCallback((postId, change) => {
+    setPosts((current) =>
+      current.map((item) =>
+        item.id === postId
+          ? { ...item, comment_count: Math.max(0, (item.comment_count ?? 0) + change) }
+          : item,
+      ),
+    )
+  }, [])
+
   const removePost = useCallback((postId) => {
     setPosts((current) => current.filter((item) => item.id !== postId))
   }, [])
@@ -121,5 +131,6 @@ export function useMealFeed(fetchPage, { enabled = true } = {}) {
     updatePost,
     removePost,
     updateReactions,
+    changeCommentCount,
   }
 }

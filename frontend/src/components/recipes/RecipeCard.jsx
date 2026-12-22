@@ -3,6 +3,7 @@ import {
   Camera,
   ChefHat,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Clock,
   ImagePlus,
@@ -14,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { useAuthorizedImages } from '../../hooks/useAuthorizedImages.js'
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock.js'
 import {
   DIFFICULTY_TONES,
   SOURCE_TONES,
@@ -54,6 +56,8 @@ function RecipeCard({
   onDeletePhoto,
   photoUploading = false,
   photoError = '',
+  // Leaves out the "No photo" box; used where many cards are listed, like the feed.
+  hideEmptyCover = false,
   actions = [],
   className = '',
 }) {
@@ -70,6 +74,7 @@ function RecipeCard({
   const [loadedRecipePatch, setLoadedRecipePatch] = useState(null)
 
   const triggerRef = useRef(null)
+  const closeRef = useRef(null)
   const fileInputRef = useRef(null)
   const detailsRegionId = useId()
   const modalTitleId = useId()
@@ -92,6 +97,8 @@ function RecipeCard({
     Boolean(resolvedCoverSrc) && failedCoverUrl !== normalized.coverUrl
   const canImportPhoto = Boolean(onUploadPhoto)
   const effectivePhotoError = photoError || localPhotoError
+  const showCover =
+    showCoverImage || canImportPhoto || photoUploading || !hideEmptyCover
 
   const handleOpenFilePicker = () => {
     if (!canImportPhoto || photoUploading) return
@@ -166,6 +173,13 @@ function RecipeCard({
     }
   }
 
+  const isModalOpen = isModalMode && isExpanded
+  useBodyScrollLock(isModalOpen)
+
+  useEffect(() => {
+    if (isModalOpen) closeRef.current?.focus({ preventScroll: true })
+  }, [isModalOpen])
+
   useEffect(() => {
     if (!isModalMode || !isExpanded) return undefined
 
@@ -224,99 +238,102 @@ function RecipeCard({
         className={`overflow-hidden rounded-2xl border border-[#e4e8de] bg-white shadow-2xs transition-shadow duration-150 hover:shadow-sm ${className}`}
       >
         <div className="flex w-full flex-col gap-3.5 p-4 sm:flex-row sm:items-stretch">
-          <div className="group relative h-40 w-full shrink-0 overflow-hidden rounded-xl border border-[#eef1ea] bg-[#f7f9f4] sm:h-28 sm:w-32">
-            {canImportPhoto && (
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                data-testid="recipe-photo-input"
-                onChange={handleFileChange}
-                className="sr-only"
-              />
-            )}
-
-            {showCoverImage ? (
-              <>
-                <img
-                  src={resolvedCoverSrc}
-                  alt={normalized.title}
-                  onError={() => setFailedCoverUrl(normalized.coverUrl)}
-                  className="h-full w-full object-cover"
-                  loading="lazy"
+          {showCover && (
+            <div className="group relative h-40 w-full shrink-0 overflow-hidden rounded-xl border border-[#eef1ea] bg-[#f7f9f4] sm:h-28 sm:w-32">
+              {canImportPhoto && (
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  data-testid="recipe-photo-input"
+                  onChange={handleFileChange}
+                  className="sr-only"
                 />
-                {canImportPhoto && (
-                  <div className="absolute inset-x-1.5 bottom-1.5 flex items-center justify-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-                    <button
-                      type="button"
-                      disabled={photoUploading}
-                      aria-label="Change cover photo"
-                      onClick={handleOpenFilePicker}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#253b2d]/85 px-2 py-1 text-[11px] font-semibold text-white backdrop-blur-xs transition-colors hover:bg-[#253b2d] disabled:opacity-60"
-                    >
-                      <Camera className="h-3 w-3" aria-hidden="true" />
-                      <span>Change</span>
-                    </button>
-                    {onDeletePhoto && (
+              )}
+
+              {showCoverImage ? (
+                <>
+                  <img
+                    src={resolvedCoverSrc}
+                    alt={normalized.title}
+                    onError={() => setFailedCoverUrl(normalized.coverUrl)}
+                    className="h-full w-full object-cover"
+                    loading="lazy"
+                  />
+                  {canImportPhoto && (
+                    <div className="absolute inset-x-1.5 bottom-1.5 flex items-center justify-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
                       <button
                         type="button"
                         disabled={photoUploading}
-                        aria-label="Remove cover photo"
-                        onClick={() => {
-                          setLocalPhotoError('')
-                          onDeletePhoto(recipe)
-                        }}
-                        className="inline-flex items-center justify-center rounded-lg bg-[#b42318]/85 p-1 text-white backdrop-blur-xs transition-colors hover:bg-[#b42318] disabled:opacity-60"
+                        aria-label="Change cover photo"
+                        onClick={handleOpenFilePicker}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#253b2d]/85 px-2 py-1 text-[11px] font-semibold text-white backdrop-blur-xs transition-colors hover:bg-[#253b2d] disabled:opacity-60"
                       >
-                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        <Camera className="h-3 w-3" aria-hidden="true" />
+                        <span>Change</span>
                       </button>
-                    )}
-                  </div>
-                )}
-              </>
-            ) : canImportPhoto ? (
-              <button
-                type="button"
-                disabled={photoUploading}
-                data-testid="recipe-cover-upload-button"
-                aria-label="Add cover photo"
-                onClick={handleOpenFilePicker}
-                className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#f4f7ef] px-2 text-center text-[#36583b] transition-colors hover:bg-[#e8f0e2] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#36583b] disabled:opacity-60"
-              >
-                <ImagePlus className="h-6 w-6" aria-hidden="true" />
-                <span className="text-[11px] font-semibold text-[#36583b]">
-                  Add photo
-                </span>
-              </button>
-            ) : (
-              <div
-                data-testid="recipe-cover-placeholder"
-                className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#f4f7ef] px-2 text-center text-[#5f7a61]"
-              >
-                <ChefHat className="h-7 w-7" aria-hidden="true" />
-                <span className="text-[11px] font-medium text-[#697065]">
-                  No photo
-                </span>
-              </div>
-            )}
+                      {onDeletePhoto && (
+                        <button
+                          type="button"
+                          disabled={photoUploading}
+                          aria-label="Remove cover photo"
+                          onClick={() => {
+                            setLocalPhotoError('')
+                            onDeletePhoto(recipe)
+                          }}
+                          className="inline-flex items-center justify-center rounded-lg bg-[#b42318]/85 p-1 text-white backdrop-blur-xs transition-colors hover:bg-[#b42318] disabled:opacity-60"
+                        >
+                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : canImportPhoto ? (
+                <button
+                  type="button"
+                  disabled={photoUploading}
+                  data-testid="recipe-cover-upload-button"
+                  aria-label="Add cover photo"
+                  onClick={handleOpenFilePicker}
+                  className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#f4f7ef] px-2 text-center text-[#36583b] transition-colors hover:bg-[#e8f0e2] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#36583b] disabled:opacity-60"
+                >
+                  <ImagePlus className="h-6 w-6" aria-hidden="true" />
+                  <span className="text-[11px] font-semibold text-[#36583b]">
+                    Add photo
+                  </span>
+                </button>
+              ) : (
+                <div
+                  data-testid="recipe-cover-placeholder"
+                  className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#f4f7ef] px-2 text-center text-[#5f7a61]"
+                >
+                  <ChefHat className="h-7 w-7" aria-hidden="true" />
+                  <span className="text-[11px] font-medium text-[#697065]">
+                    No photo
+                  </span>
+                </div>
+              )}
 
-            {photoUploading && (
-              <div
-                role="status"
-                aria-label="Uploading photo"
-                className="absolute inset-0 flex items-center justify-center bg-white/75 backdrop-blur-xs"
-              >
-                <LoaderCircle
-                  className="h-5 w-5 animate-spin text-[#36583b]"
-                  aria-hidden="true"
-                />
-              </div>
-            )}
-          </div>
+              {photoUploading && (
+                <div
+                  role="status"
+                  aria-label="Uploading photo"
+                  className="absolute inset-0 flex items-center justify-center bg-white/75 backdrop-blur-xs"
+                >
+                  <LoaderCircle
+                    className="h-5 w-5 animate-spin text-[#36583b]"
+                    aria-hidden="true"
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           <button
             ref={triggerRef}
             type="button"
+            aria-haspopup={isModalMode ? 'dialog' : undefined}
             aria-expanded={isExpanded}
             aria-controls={!isModalMode ? detailsRegionId : undefined}
             onClick={handleToggleExpand}
@@ -339,8 +356,10 @@ function RecipeCard({
                 </span>
 
                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#36583b]">
-                  <span>{isExpanded ? 'Hide details' : 'View details'}</span>
-                  {isExpanded ? (
+                  <span>{isExpanded && !isModalMode ? 'Hide details' : 'View details'}</span>
+                  {isModalMode ? (
+                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                  ) : isExpanded ? (
                     <ChevronUp className="h-4 w-4" aria-hidden="true" />
                   ) : (
                     <ChevronDown className="h-4 w-4" aria-hidden="true" />
@@ -445,7 +464,7 @@ function RecipeCard({
             role="dialog"
             aria-modal="true"
             aria-labelledby={modalTitleId}
-            className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:rounded-2xl"
+            className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[28px] bg-white pb-[env(safe-area-inset-bottom)] shadow-xl sm:rounded-[28px] sm:pb-0"
           >
             <header className="flex items-start justify-between gap-3 border-b border-[#eeece4] px-5 py-4">
               <div className="min-w-0 flex-1">
@@ -492,16 +511,17 @@ function RecipeCard({
               </div>
 
               <button
+                ref={closeRef}
                 type="button"
                 onClick={() => handleSetExpanded(false, { restoreFocus: true })}
                 aria-label="Close recipe details"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#697065] hover:bg-[#f2f4ee] hover:text-[#253b2d]"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#697065] hover:bg-[#f2f4ee] hover:text-[#253b2d] focus-visible:outline-2 focus-visible:outline-[#36583b]"
               >
                 <X className="h-5 w-5" />
               </button>
             </header>
 
-            <div className="flex-1 overflow-y-auto px-5 py-4">
+            <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-4">
               {showCoverImage && (
                 <div className="mb-4 h-48 w-full overflow-hidden rounded-xl border border-[#eef1ea] bg-[#f7f9f4]">
                   <img

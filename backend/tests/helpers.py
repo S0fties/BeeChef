@@ -9,6 +9,7 @@ from app.models.invitation import Invitation, InvitationStatus
 from app.models.meal_post import MealImage, MealPost
 from app.models.recipe import Recipe
 from app.models.user import User
+from app.models.user_pp import UserPP
 
 PASSWORD = "correct-horse-battery"
 
@@ -98,6 +99,13 @@ def add_user(db_session, email, user_name) -> User:
     db_session.add(user)
     db_session.commit()
     return user
+
+
+def add_profile_photo(db_session, user_id, data=b"\x89PNG", mime_type="image/png") -> UserPP:
+    photo = UserPP(user_id=user_id, photo_data=data, mime_type=mime_type)
+    db_session.add(photo)
+    db_session.commit()
+    return photo
 
 
 def add_friendship(db_session, requester_user_id, recipient_user_id) -> FriendRequest:

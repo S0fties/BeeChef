@@ -5,6 +5,8 @@
 // effort: where the browser cannot draw images, the original file is used.
 
 export const MAX_IMAGE_SIDE = 1600
+// Profile photos are only shown small, next to names in lists and the feed.
+export const MAX_AVATAR_SIDE = 512
 const JPEG_QUALITY = 0.85
 
 // Size that fits within max x max, keeping the aspect ratio. Never upscales.
@@ -61,11 +63,11 @@ function canvasToJpeg(canvas, name) {
 
 // Scales a photo down for upload. Returns the original if it cannot be
 // processed or if the result would not be smaller.
-export async function prepareForUpload(file) {
+export async function prepareForUpload(file, maxSide = MAX_IMAGE_SIDE) {
   if (!canDecodeImages()) return file
   try {
     const bitmap = await loadBitmap(file)
-    const { width, height } = fitWithin(bitmap.width, bitmap.height, MAX_IMAGE_SIDE)
+    const { width, height } = fitWithin(bitmap.width, bitmap.height, maxSide)
     const { canvas, context } = whiteCanvas(width, height)
     context.drawImage(bitmap, 0, 0, width, height)
     bitmap.close?.()

@@ -6,17 +6,19 @@ import { api } from '../services/api'
  * header) and returns one { src, status } per path, in the same order.
  * status is 'loading', 'loaded' or 'error'; src is a local object URL.
  *
+ * With enabled = false nothing is downloaded yet and every image stays 'loading'.
+ *
  * Object URLs are revoked when the paths change or the component unmounts,
  * so the browser can free the memory.
  */
-export function useAuthorizedImages(paths) {
+export function useAuthorizedImages(paths, enabled = true) {
   // A string key keeps the effect from re-running when the caller passes a
   // new array with the same paths.
   const key = paths.join('\n')
   const [loaded, setLoaded] = useState({ key: null, byPath: {} })
 
   useEffect(() => {
-    if (!key) return undefined
+    if (!key || !enabled) return undefined
 
     let active = true
     const objectUrls = []
@@ -44,7 +46,7 @@ export function useAuthorizedImages(paths) {
       active = false
       objectUrls.forEach((src) => URL.revokeObjectURL(src))
     }
-  }, [key])
+  }, [key, enabled])
 
   return paths.map((path) => {
     // Ignore results that still belong to a previous set of paths.

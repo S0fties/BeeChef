@@ -36,6 +36,23 @@ describe('feed API', () => {
     })
   })
 
+  it('reads, adds and deletes comments of a post', async () => {
+    fetch.mockResolvedValue(jsonResponse(200, { items: [], next_before_id: null }))
+
+    await api.listComments(7, { beforeId: 40 })
+    expect(lastCall()).toMatchObject({
+      url: '/api/v1/posts/7/comments?before_id=40',
+      method: 'GET',
+    })
+
+    await api.addComment(7, 'Looks great!')
+    expect(lastCall()).toMatchObject({ url: '/api/v1/posts/7/comments', method: 'POST' })
+    expect(JSON.parse(fetch.mock.calls.at(-1)[1].body)).toEqual({ body: 'Looks great!' })
+
+    await api.deleteComment(7, 12)
+    expect(lastCall()).toMatchObject({ url: '/api/v1/posts/7/comments/12', method: 'DELETE' })
+  })
+
   it('asks for the page before a given post', async () => {
     fetch.mockResolvedValue(jsonResponse(200, { items: [], next_before_id: null }))
 
