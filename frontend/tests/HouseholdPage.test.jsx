@@ -2,11 +2,16 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { get_user_photo } from '../src/api/user_pp.js'
 import App from '../src/App.jsx'
 import { AuthProvider } from '../src/context/AuthContext.jsx'
 import HouseholdPage from '../src/pages/HouseholdPage.jsx'
 import { ApiError, api } from '../src/services/api'
 
+vi.mock('../src/api/user_pp.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  get_user_photo: vi.fn(),
+}))
 vi.mock('framer-motion', async () => import('./helpers/mockFramerMotion.jsx'))
 
 // Only the network layer is replaced; ApiError and the token helpers stay real.
@@ -335,7 +340,7 @@ describe('HouseholdPage with houses', () => {
     expect(await within(friends).findByText('Invited')).toBeInTheDocument()
   })
 
-  it('removes a member in remove mode without asking for confirmation', async () => {
+  it('asks before removing a member and says what they lose', async () => {
     const user = userEvent.setup()
     api.removeHouseholdMember.mockResolvedValue(null)
     renderPage()
@@ -346,10 +351,65 @@ describe('HouseholdPage with houses', () => {
     expect(screen.queryByRole('button', { name: 'Remove @alex' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Remove @maya' }))
 
+    expect(api.removeHouseholdMember).not.toHaveBeenCalled()
+    const row = within(membersCard()).getByRole('listitem', { name: '@maya' })
+    expect(row).toHaveTextContent('Remove Maya from Student Flat?')
+    expect(row).toHaveTextContent('They will no longer see its inventory and shopping list.')
+    await user.click(within(row).getByRole('button', { name: 'Yes, remove' }))
+
     expect(api.removeHouseholdMember).toHaveBeenCalledWith(1, 2)
     await waitFor(() =>
       expect(within(membersCard()).queryByText('Maya Member')).not.toBeInTheDocument(),
     )
+  })
+
+  it('keeps the member when the admin changes their mind', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await membersLoaded()
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
+    await user.click(screen.getByRole('button', { name: 'Remove @maya' }))
+    await user.click(screen.getByRole('button', { name: 'Keep' }))
+
+    expect(screen.queryByText(/Remove Maya from/)).not.toBeInTheDocument()
+    expect(within(membersCard()).getByText('Maya Member')).toBeInTheDocument()
+
+    // Leaving remove mode drops an open question too.
+    await user.click(screen.getByRole('button', { name: 'Remove @maya' }))
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.queryByRole('button', { name: 'Yes, remove' })).not.toBeInTheDocument()
+    expect(api.removeHouseholdMember).not.toHaveBeenCalled()
+  })
+
+  it('keeps the member and says why when removing fails', async () => {
+    const user = userEvent.setup()
+    api.removeHouseholdMember.mockRejectedValue(new ApiError(500, 'Something broke'))
+    renderPage()
+
+    await membersLoaded()
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
+    await user.click(screen.getByRole('button', { name: 'Remove @maya' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, remove' }))
+
+    expect(await within(membersCard()).findByRole('alert')).toHaveTextContent('Something broke')
+    expect(within(membersCard()).getByText('Maya Member')).toBeInTheDocument()
+  })
+
+  it('shows profile photos in the member list, and initials without one', async () => {
+    vi.stubGlobal('URL', { ...URL, createObjectURL: () => 'blob:maya', revokeObjectURL: () => {} })
+    get_user_photo.mockResolvedValue(new Blob(['png']))
+    api.listHouseholdMembers.mockResolvedValue([
+      { ...alex, has_photo: false },
+      { ...maya, has_photo: true },
+    ])
+    renderPage()
+
+    const row = await screen.findByRole('listitem', { name: '@maya' })
+    await waitFor(() => expect(row.querySelector('img')).toHaveAttribute('src', 'blob:maya'))
+    expect(screen.getByRole('listitem', { name: '@alex' })).toHaveTextContent(/^AO/)
+    expect(get_user_photo.mock.calls).toEqual([[2]])
+    vi.unstubAllGlobals()
   })
 
   it('puts the delete button at the very bottom and asks before deleting', async () => {
