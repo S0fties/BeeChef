@@ -30,6 +30,7 @@ from app.api.routes import (
     users,
 )
 from app.core.config import settings
+from app.core.request_limit import RequestLimitMiddleware
 from app.db.seed import seed_items_catalog
 from app.db.session import SessionLocal, get_db
 from app.services.receipt_storage import receipt_storage
@@ -73,6 +74,7 @@ app = FastAPI(
     openapi_url=None if _is_production else "/openapi.json",
 )
 
+app.add_middleware(RequestLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
@@ -115,7 +117,7 @@ def read_root():
     return {"message": "BeeChef Backend API System!"}
 
 @app.get("/health")
-def health():
+async def health():
     return {"status": "ok"}
 
 @app.get("/health/db")
