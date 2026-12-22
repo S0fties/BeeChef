@@ -27,6 +27,7 @@ vi.mock('../src/services/api', async (importOriginal) => {
       listSentFriendRequests: vi.fn(),
       cancelFriendRequest: vi.fn(),
       listHouseholds: vi.fn(),
+      listInvitations: vi.fn(),
       listMealPosts: vi.fn(),
     },
   }
@@ -46,6 +47,7 @@ function renderApp(initialPath = '/', { authenticated = true } = {}) {
     api.me.mockResolvedValue(testUser)
     api.listFriendRequests.mockResolvedValue([])
     api.listHouseholds.mockResolvedValue([])
+    api.listInvitations.mockResolvedValue([])
     api.listMealPosts.mockResolvedValue({ items: [], next_before_id: null })
   }
   return render(
@@ -65,6 +67,7 @@ beforeEach(() => {
   // after a login, so they must always return a promise, even in tests that start
   // logged out.
   api.listHouseholds.mockResolvedValue([])
+  api.listInvitations.mockResolvedValue([])
   api.listFriendRequests.mockResolvedValue([])
 })
 

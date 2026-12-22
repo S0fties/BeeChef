@@ -10,7 +10,11 @@ from app.models.household_member import HouseholdMember, HouseholdRole
 from app.models.invitation import Invitation, InvitationStatus
 from app.models.user import User
 from app.schemas.household import HouseholdRead
-from app.schemas.invitation import InvitationCreate, ReceivedInvitationRead
+from app.schemas.invitation import (
+    InvitationCreate,
+    ReceivedInvitationRead,
+    SentInvitationRead,
+)
 from app.services import household_service
 from app.services.friend_service import FriendService
 
@@ -75,6 +79,43 @@ def create_invitation(
     return invitation
 
 
+def list_sent_invitations(
+    db: Session, membership: HouseholdMember
+) -> list[SentInvitationRead]:
+    """Return the open invitations of the owner's household, newest first."""
+    rows = db.execute(
+        select(Invitation, User)
+        .join(User, User.id == Invitation.invitee_user_id)
+        .where(
+            Invitation.household_id == membership.household_id,
+            Invitation.status == InvitationStatus.PENDING,
+        )
+        .order_by(Invitation.id.desc())
+    ).all()
+    return [
+        SentInvitationRead(
+            id=invitation.id,
+            invitee_user_id=invitee.id,
+            user_name=invitee.user_name,
+            name=invitee.name,
+            surname=invitee.surname,
+            created_at=invitation.created_at,
+        )
+        for invitation, invitee in rows
+    ]
+
+
+def cancel_invitation(
+    db: Session, membership: HouseholdMember, invitation_id: int
+) -> None:
+    """Take back an open invitation of the owner's household."""
+    invitation = _get_pending_for_update(
+        db, invitation_id, Invitation.household_id == membership.household_id
+    )
+    db.delete(invitation)
+    db.commit()
+
+
 def list_received_invitations(
     db: Session, user: User
 ) -> list[ReceivedInvitationRead]:
@@ -102,15 +143,17 @@ def list_received_invitations(
     ]
 
 
-def _get_pending_invitation_for_update(
-    db: Session, user: User, invitation_id: int
-) -> Invitation:
-    """Lock and return the user's own pending invitation, else raise 404 or 409."""
+def _get_pending_for_update(db: Session, invitation_id: int, allowed) -> Invitation:
+    """Lock and return a pending invitation, else raise 404 or 409.
+
+    ``allowed`` is the condition that ties it to the caller. The lock makes
+    accepting, declining and cancelling at the same moment take turns.
+    """
     invitation = db.scalar(
         select(Invitation)
         .where(
             Invitation.id == invitation_id,
-            Invitation.invitee_user_id == user.id,
+            allowed,
         )
         .with_for_update()
         .execution_options(populate_existing=True)
@@ -124,7 +167,9 @@ def _get_pending_invitation_for_update(
 
 def accept_invitation(db: Session, user: User, invitation_id: int) -> HouseholdRead:
     """Join the invitation's household as a member and close the invitation."""
-    invitation = _get_pending_invitation_for_update(db, user, invitation_id)
+    invitation = _get_pending_for_update(
+        db, invitation_id, Invitation.invitee_user_id == user.id
+    )
     household_id = invitation.household_id
 
     already_member = db.scalar(
@@ -155,6 +200,8 @@ def accept_invitation(db: Session, user: User, invitation_id: int) -> HouseholdR
 
 def decline_invitation(db: Session, user: User, invitation_id: int) -> None:
     """Close the user's pending invitation without joining the household."""
-    invitation = _get_pending_invitation_for_update(db, user, invitation_id)
+    invitation = _get_pending_for_update(
+        db, invitation_id, Invitation.invitee_user_id == user.id
+    )
     invitation.status = InvitationStatus.DECLINED
     db.commit()

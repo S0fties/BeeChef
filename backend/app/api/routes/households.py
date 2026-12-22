@@ -15,7 +15,7 @@ from app.schemas.household import (
     HouseholdRead,
     HouseholdUpdate,
 )
-from app.schemas.invitation import InvitationCreate, InvitationRead
+from app.schemas.invitation import InvitationCreate, InvitationRead, SentInvitationRead
 from app.services import household_service, invitation_service
 from app.services.friend_service import FriendService
 
@@ -109,3 +109,25 @@ def create_invitation(
     friends: FriendService = Depends(get_friend_service),
 ):
     return invitation_service.create_invitation(db, membership, payload, friends)
+
+
+@router.get("/{household_id}/invitations", response_model=list[SentInvitationRead])
+def list_sent_invitations(
+    membership: HouseholdMember = Depends(require_owner),
+    db: Session = Depends(get_db),
+):
+    """Open invitations of the household (owner only)."""
+    return invitation_service.list_sent_invitations(db, membership)
+
+
+@router.delete(
+    "/{household_id}/invitations/{invitation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def cancel_invitation(
+    invitation_id: int,
+    membership: HouseholdMember = Depends(require_owner),
+    db: Session = Depends(get_db),
+):
+    """Take back an invitation that has not been answered yet (owner only)."""
+    invitation_service.cancel_invitation(db, membership, invitation_id)

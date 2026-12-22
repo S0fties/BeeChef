@@ -32,6 +32,8 @@ vi.mock('../src/services/api', async (importOriginal) => {
       leaveHousehold: vi.fn(),
       inviteToHousehold: vi.fn(),
       listInvitations: vi.fn(),
+      listSentInvitations: vi.fn(),
+      cancelInvitation: vi.fn(),
       acceptInvitation: vi.fn(),
       declineInvitation: vi.fn(),
     },
@@ -91,6 +93,7 @@ beforeEach(() => {
   api.listHouseholdMembers.mockResolvedValue([])
   api.listFriends.mockResolvedValue([])
   api.listInvitations.mockResolvedValue([])
+  api.listSentInvitations.mockResolvedValue([])
 })
 
 describe('HouseholdPage loading', () => {
@@ -332,7 +335,7 @@ describe('HouseholdPage with houses', () => {
     await user.click(inviteTrigger())
     const panel = screen.getByRole('dialog', { name: 'Invite a friend' })
     await within(panel).findByText('Omar Ali')
-    const friends = within(panel).getByRole('list', { name: 'Accepted friends' })
+    const friends = within(panel).getByRole('list', { name: 'People you can invite' })
     expect(within(friends).getByRole('listitem', { name: '@maya' })).toHaveTextContent(
       'Already a member',
     )
@@ -340,6 +343,80 @@ describe('HouseholdPage with houses', () => {
 
     expect(api.inviteToHousehold).toHaveBeenCalledWith(1, 4)
     expect(await within(friends).findByText('Invited')).toBeInTheDocument()
+  })
+
+  describe('sent invitations', () => {
+    const omarInvitation = {
+      id: 9,
+      invitee_user_id: 4,
+      user_name: 'omarali',
+      name: 'Omar',
+      surname: 'Ali',
+      created_at: '2026-12-20T10:00:00Z',
+    }
+
+    async function openInvitePanel() {
+      const user = userEvent.setup()
+      api.listFriends.mockResolvedValue([omarFriend, mayaFriend])
+      renderPage()
+      await membersLoaded()
+      await user.click(inviteTrigger())
+      const list = await screen.findByRole('list', { name: 'People you can invite' })
+      return { user, omar: within(list).getByRole('listitem', { name: '@omarali' }) }
+    }
+
+    it('are still marked when the panel is opened again', async () => {
+      api.listSentInvitations.mockResolvedValue([omarInvitation])
+      const { omar } = await openInvitePanel()
+
+      expect(api.listSentInvitations).toHaveBeenCalledWith(1)
+      expect(omar).toHaveTextContent('Invited')
+      expect(within(omar).queryByRole('button', { name: 'Invite @omarali' })).not.toBeInTheDocument()
+    })
+
+    it('can be cancelled, and the friend invited again', async () => {
+      api.listSentInvitations.mockResolvedValue([omarInvitation])
+      api.cancelInvitation.mockResolvedValue(null)
+      api.inviteToHousehold.mockResolvedValue({ id: 10, invitee_user_id: 4, status: 'pending' })
+      const { user, omar } = await openInvitePanel()
+
+      await user.click(within(omar).getByRole('button', { name: 'Cancel invitation for @omarali' }))
+      expect(api.cancelInvitation).toHaveBeenCalledWith(1, 9)
+
+      await user.click(await within(omar).findByRole('button', { name: 'Invite @omarali' }))
+      await user.click(
+        await within(omar).findByRole('button', { name: 'Cancel invitation for @omarali' }),
+      )
+      // The new invitation has its own id.
+      expect(api.cancelInvitation).toHaveBeenLastCalledWith(1, 10)
+    })
+
+    it('to someone who is no longer a friend can be cancelled too', async () => {
+      api.listSentInvitations.mockResolvedValue([
+        { ...omarInvitation, id: 11, invitee_user_id: 8, user_name: 'lina', name: 'Lina' },
+      ])
+      api.cancelInvitation.mockResolvedValue(null)
+      const { user } = await openInvitePanel()
+
+      const lina = screen.getByRole('listitem', { name: '@lina' })
+      await user.click(within(lina).getByRole('button', { name: 'Cancel invitation for @lina' }))
+
+      // Only friends can be invited, so there is nothing left to offer.
+      await waitFor(() => expect(lina).not.toBeInTheDocument())
+    })
+
+    it('are loaded again when cancelling fails, as they may have been answered', async () => {
+      api.listSentInvitations.mockResolvedValueOnce([omarInvitation]).mockResolvedValueOnce([])
+      api.cancelInvitation.mockRejectedValue(
+        new ApiError(409, 'Invitation is no longer pending'),
+      )
+      const { user, omar } = await openInvitePanel()
+
+      await user.click(within(omar).getByRole('button', { name: 'Cancel invitation for @omarali' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Invitation is no longer pending')
+      expect(await within(omar).findByRole('button', { name: 'Invite @omarali' })).toBeInTheDocument()
+    })
   })
 
   it('asks before removing a member and says what they lose', async () => {

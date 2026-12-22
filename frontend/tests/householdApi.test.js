@@ -151,6 +151,19 @@ describe('household invitations API', () => {
     })
   })
 
+  it('lists and cancels the invitations a household sent', async () => {
+    fetch.mockResolvedValue(jsonResponse(200, [{ id: 5, user_name: 'maya' }]))
+    await expect(api.listSentInvitations(3)).resolves.toEqual([{ id: 5, user_name: 'maya' }])
+    expect(lastCall()).toMatchObject({ url: '/api/v1/households/3/invitations', method: 'GET' })
+
+    fetch.mockResolvedValue(noContentResponse())
+    await expect(api.cancelInvitation(3, 5)).resolves.toBeNull()
+    expect(lastCall()).toMatchObject({
+      url: '/api/v1/households/3/invitations/5',
+      method: 'DELETE',
+    })
+  })
+
   it('lists the invitations received by the current user', async () => {
     const invitations = [
       { id: 5, household_name: 'Flat', invited_by_user_name: 'alex', status: 'pending' },
