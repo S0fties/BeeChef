@@ -19,7 +19,7 @@ from app.schemas.meal_post import (
     ReactionUpdate,
 )
 from app.schemas.meal_post_comment import CommentCreate, CommentPage, CommentRead
-from app.services import comment_service, meal_post_service
+from app.services import comment_service, meal_post_service, post_notification_service
 from app.services.image_moderator import ImageModerator, get_image_moderator
 
 router = APIRouter(prefix="/api/v1/posts", tags=["posts"])
@@ -79,6 +79,25 @@ def list_friends_feed(
 ):
     """Friends Feed: meals by the user's accepted friends, newest first."""
     return meal_post_service.list_friends_feed(db, current_user, limit, before_id)
+
+
+@router.get("/friends/unseen-count", response_model=MealPostCount)
+def count_unseen_friend_posts(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Number of friend posts published since the user last opened the Friends Feed."""
+    return post_notification_service.count_unseen(db, current_user)
+
+
+@router.post("/friends/seen", status_code=status.HTTP_204_NO_CONTENT)
+def mark_friend_posts_seen(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Clear the new friend posts badge."""
+    post_notification_service.mark_all_seen(db, current_user)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/mine", response_model=MealFeedPage)

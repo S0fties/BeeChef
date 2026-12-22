@@ -1,7 +1,7 @@
 """Service layer for friend search and friendship requests."""
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, case, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -68,6 +68,26 @@ def _between(first_user_id: int, second_user_id: int):
         and_(
             FriendRequest.requester_user_id == second_user_id,
             FriendRequest.recipient_user_id == first_user_id,
+        ),
+    )
+
+
+def friend_ids(user_id: int):
+    """Subquery of the user's accepted friends, whichever side sent the request.
+
+    Removing a friend deletes the row, and pending or declined requests are
+    filtered out, so only current friendships count (FR-47, FR-48).
+    """
+    return select(
+        case(
+            (FriendRequest.requester_user_id == user_id, FriendRequest.recipient_user_id),
+            else_=FriendRequest.requester_user_id,
+        )
+    ).where(
+        FriendRequest.status == FriendRequestStatus.ACCEPTED,
+        or_(
+            FriendRequest.requester_user_id == user_id,
+            FriendRequest.recipient_user_id == user_id,
         ),
     )
 

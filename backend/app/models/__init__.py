@@ -14,6 +14,7 @@ from app.models.item import Item, ItemType
 from app.models.meal_post import MealImage, MealPost
 from app.models.meal_post_comment import MealPostComment
 from app.models.meal_post_reaction import MealPostReaction, ReactionType
+from app.models.post_notification import PostNotification
 from app.models.recipe import (
     FavoriteMeal,
     Recipe,
@@ -49,6 +50,7 @@ __all__ = [
     "MealPost",
     "MealPostComment",
     "MealPostReaction",
+    "PostNotification",
     "ReactionType",
     "Recipe",
     "RecipeConsumption",

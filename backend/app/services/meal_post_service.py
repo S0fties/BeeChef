@@ -7,13 +7,12 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import case, delete, func, or_, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models.friend_request import FriendRequest, FriendRequestStatus
 from app.models.meal_post import MealImage, MealPost
 from app.models.meal_post_reaction import MealPostReaction, ReactionType
 from app.models.recipe import Recipe, RecipeImage
@@ -26,9 +25,10 @@ from app.schemas.meal_post import (
     PostReactions,
     PostRecipe,
 )
-from app.services import comment_service, user_pp_service
+from app.services import comment_service, friendship_service, user_pp_service
 from app.services.image_moderator import ImageModerationError, ImageModerator
 from app.services.image_validation import sniff_image_type
+from app.services.post_publisher import post_publisher
 
 logger = logging.getLogger(__name__)
 
@@ -182,6 +182,7 @@ def publish_meal(
         logger.exception("Publishing a meal post failed")
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, _PUBLISH_FAILED)
 
+    post_publisher.notify(db, post)
     db.refresh(post)
     photo_at = _recipe_photo_versions(db, [recipe.meal_id]).get(recipe.meal_id)
     return to_read(
@@ -321,32 +322,16 @@ def list_global_feed(
     return _feed_page(db, viewer, limit, before_id, MealPost.author_user_id != viewer.id)
 
 
-def _friend_ids(user_id: int):
-    """Subquery of the user's accepted friends, whichever side sent the request.
-
-    Removing a friend deletes the row, and pending or declined requests are
-    filtered out, so only current friendships count (FR-47, FR-48).
-    """
-    return select(
-        case(
-            (FriendRequest.requester_user_id == user_id, FriendRequest.recipient_user_id),
-            else_=FriendRequest.requester_user_id,
-        )
-    ).where(
-        FriendRequest.status == FriendRequestStatus.ACCEPTED,
-        or_(
-            FriendRequest.requester_user_id == user_id,
-            FriendRequest.recipient_user_id == user_id,
-        ),
-    )
-
-
 def list_friends_feed(
     db: Session, user: User, limit: int, before_id: int | None = None
 ) -> MealFeedPage:
     """Return one page of posts by the user's accepted friends, newest first."""
     return _feed_page(
-        db, user, limit, before_id, MealPost.author_user_id.in_(_friend_ids(user.id))
+        db,
+        user,
+        limit,
+        before_id,
+        MealPost.author_user_id.in_(friendship_service.friend_ids(user.id)),
     )
 
 
