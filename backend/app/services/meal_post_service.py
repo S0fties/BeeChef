@@ -26,7 +26,7 @@ from app.schemas.meal_post import (
     PostReactions,
     PostRecipe,
 )
-from app.services import user_pp_service
+from app.services import comment_service, user_pp_service
 from app.services.image_moderator import ImageModerationError, ImageModerator
 from app.services.image_validation import sniff_image_type
 
@@ -60,6 +60,7 @@ def to_read(
     reactions: PostReactions | None = None,
     recipe_photo_at: datetime | None = None,
     author_has_photo: bool = False,
+    comment_count: int = 0,
 ) -> MealPostRead:
     return MealPostRead(
         id=post.id,
@@ -85,6 +86,7 @@ def to_read(
         ),
         image_urls=[image_url(post.id, image_id) for image_id in image_ids],
         reactions=reactions or PostReactions(),
+        comment_count=comment_count,
     )
 
 
@@ -265,8 +267,8 @@ def _feed_page(
 
     Ids grow with every insert, so ordering by id is the same as ordering by
     publish time, and "id < before_id" picks up exactly where the last page
-    ended (keyset pagination). Photo ids, reaction counts and who has a
-    profile photo each come from one extra query for the whole page; image
+    ended (keyset pagination). Photo ids, reaction and comment counts and who
+    has a profile photo each come from one extra query for the whole page; image
     bytes are never loaded here.
     """
     query = (
@@ -287,6 +289,7 @@ def _feed_page(
     post_ids = [post.id for post, _, _ in rows]
     image_ids = _image_ids_by_post(db, post_ids)
     reactions = _reactions_by_post(db, post_ids, viewer.id)
+    comment_counts = comment_service.counts_by_post(db, post_ids)
     photo_versions = _recipe_photo_versions(db, list({recipe.meal_id for _, _, recipe in rows}))
     with_photo = user_pp_service.ids_with_photo(db, (author.id for _, author, _ in rows))
     items = [
@@ -298,6 +301,7 @@ def _feed_page(
             reactions.get(post.id),
             photo_versions.get(recipe.meal_id),
             author.id in with_photo,
+            comment_counts.get(post.id, 0),
         )
         for post, author, recipe in rows
     ]
@@ -483,6 +487,7 @@ def update_meal_post(
         reactions,
         photo_at,
         _has_photo(db, current_user),
+        comment_service.counts_by_post(db, [post.id]).get(post.id, 0),
     )
 
 

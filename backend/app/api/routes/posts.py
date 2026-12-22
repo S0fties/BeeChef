@@ -18,7 +18,8 @@ from app.schemas.meal_post import (
     PostReactions,
     ReactionUpdate,
 )
-from app.services import meal_post_service
+from app.schemas.meal_post_comment import CommentCreate, CommentPage, CommentRead
+from app.services import comment_service, meal_post_service
 from app.services.image_moderator import ImageModerator, get_image_moderator
 
 router = APIRouter(prefix="/api/v1/posts", tags=["posts"])
@@ -210,3 +211,42 @@ def remove_reaction(
 ):
     """Take back your like or dislike."""
     return meal_post_service.remove_reaction(db, current_user, post_id)
+
+
+@router.get("/{post_id}/comments", response_model=CommentPage)
+def list_comments(
+    post_id: int,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    before_id: Annotated[int | None, Query(gt=0)] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Comments under a post, newest first."""
+    return comment_service.list_comments(db, current_user, post_id, limit, before_id)
+
+
+@router.post(
+    "/{post_id}/comments",
+    response_model=CommentRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_comment(
+    post_id: int,
+    payload: CommentCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Comment on a post."""
+    return comment_service.add_comment(db, current_user, post_id, payload.body)
+
+
+@router.delete("/{post_id}/comments/{comment_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_comment(
+    post_id: int,
+    comment_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Delete your own comment, or any comment under your own post."""
+    comment_service.delete_comment(db, current_user, post_id, comment_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

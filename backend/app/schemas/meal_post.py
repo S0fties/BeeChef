@@ -72,6 +72,7 @@ class MealPostRead(BaseModel):
     recipe: PostRecipe
     image_urls: list[str]
     reactions: PostReactions = Field(default_factory=PostReactions)
+    comment_count: int = 0
 
 
 class MealPostCount(BaseModel):
