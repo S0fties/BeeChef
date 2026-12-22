@@ -32,11 +32,16 @@ from app.api.routes import (
 from app.core.config import settings
 from app.db.seed import seed_items_catalog
 from app.db.session import SessionLocal, get_db
+from app.services.post_notification_service import FriendNotificationObserver
+from app.services.post_publisher import post_publisher
 from app.services.receipt_storage import receipt_storage
 
 logger = logging.getLogger(__name__)
 
 RECEIPT_PURGE_INTERVAL_SECONDS = 15 * 60
+
+# Everything that reacts to a new meal post is attached here (Observer pattern).
+post_publisher.attach(FriendNotificationObserver())
 
 
 async def _purge_receipts_periodically():
