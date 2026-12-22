@@ -93,6 +93,8 @@ function MealPostCard({
       <RecipeCard
         className="mt-3"
         recipe={toSharedRecipeCardData(recipe, recipeCover?.src)}
+        expandMode="modal"
+        hideEmptyCover={!recipe.photo_url}
       />
 
       {onReact && (
