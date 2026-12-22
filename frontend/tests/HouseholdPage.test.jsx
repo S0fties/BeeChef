@@ -29,6 +29,7 @@ vi.mock('../src/services/api', async (importOriginal) => {
       deleteHousehold: vi.fn(),
       listHouseholdMembers: vi.fn(),
       removeHouseholdMember: vi.fn(),
+      leaveHousehold: vi.fn(),
       inviteToHousehold: vi.fn(),
       listInvitations: vi.fn(),
       acceptInvitation: vi.fn(),
@@ -71,6 +72,7 @@ const selector = () => screen.getByRole('button', { name: 'Choose household' })
 const membersCard = () => screen.getByRole('region', { name: 'Members' })
 const createTrigger = () => screen.getByRole('button', { name: 'Create a new house' })
 const inviteTrigger = () => screen.getByRole('button', { name: 'Invite a friend' })
+const leaveTrigger = () => screen.getByRole('button', { name: 'Leave this house' })
 const deleteTrigger = () => screen.getByRole('button', { name: 'Delete this house' })
 
 async function membersLoaded() {
@@ -462,6 +464,56 @@ describe('HouseholdPage with houses', () => {
     await waitFor(() => expect(selector()).toHaveTextContent('Family Home'))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(await within(membersCard()).findByText('Sam Member')).toBeInTheDocument()
+  })
+
+  it('offers leaving to members and deleting to the admin', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await membersLoaded()
+    expect(deleteTrigger()).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Leave this house' })).not.toBeInTheDocument()
+
+    await chooseHouse(user, /Family Home/)
+    expect(leaveTrigger()).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete this house' })).not.toBeInTheDocument()
+  })
+
+  it('asks before leaving, then opens the next house', async () => {
+    const user = userEvent.setup()
+    api.leaveHousehold.mockResolvedValue(null)
+    renderPage()
+    await membersLoaded()
+    await chooseHouse(user, /Family Home/)
+
+    await user.click(leaveTrigger())
+    const panel = screen.getByRole('dialog', { name: 'Leave this house' })
+    expect(within(panel).getByRole('heading', { name: 'Leave Family Home?' })).toBeInTheDocument()
+    expect(api.leaveHousehold).not.toHaveBeenCalled()
+    await user.click(within(panel).getByRole('button', { name: 'Yes, leave' }))
+
+    expect(api.leaveHousehold).toHaveBeenCalledWith(2)
+    await waitFor(() => expect(selector()).toHaveTextContent('Student Flat'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await user.click(selector())
+    expect(screen.queryByRole('option', { name: /Family Home/ })).not.toBeInTheDocument()
+  })
+
+  it('stays in the house when leaving is cancelled or fails', async () => {
+    const user = userEvent.setup()
+    api.leaveHousehold.mockRejectedValue(new ApiError(500, 'Something broke'))
+    renderPage()
+    await membersLoaded()
+    await chooseHouse(user, /Family Home/)
+
+    await user.click(leaveTrigger())
+    await user.click(screen.getByRole('button', { name: 'Stay' }))
+    expect(api.leaveHousehold).not.toHaveBeenCalled()
+
+    await user.click(leaveTrigger())
+    await user.click(screen.getByRole('button', { name: 'Yes, leave' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something broke')
+    expect(selector()).toHaveTextContent('Family Home')
   })
 
   it('still offers pending invitations to join another house', async () => {

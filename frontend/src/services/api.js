@@ -120,6 +120,9 @@ export const api = {
     `/api/v1/households/${householdId}/members/${userId}`,
     { method: "DELETE" },
   ),
+  leaveHousehold: (householdId) => request(`/api/v1/households/${householdId}/members/me`, {
+    method: "DELETE",
+  }),
   inviteToHousehold: (householdId, friendUserId) => request(
     `/api/v1/households/${householdId}/invitations`,
     { method: "POST", body: { friend_user_id: friendUserId } },

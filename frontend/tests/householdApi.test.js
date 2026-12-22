@@ -124,6 +124,17 @@ describe('household members API', () => {
       method: 'DELETE',
     })
   })
+
+  it('leaves a household', async () => {
+    fetch.mockResolvedValue(noContentResponse())
+
+    await expect(api.leaveHousehold(3)).resolves.toBeNull()
+
+    expect(lastCall()).toMatchObject({
+      url: '/api/v1/households/3/members/me',
+      method: 'DELETE',
+    })
+  })
 })
 
 describe('household invitations API', () => {

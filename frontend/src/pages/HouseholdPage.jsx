@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom'
 import { useState } from 'react'
-import { ArrowLeft, LoaderCircle, Plus, Trash2, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, LoaderCircle, LogOut, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import CreateHouseForm from '../components/house/CreateHouseForm.jsx'
 import DeleteHouseholdConfirm from '../components/house/DeleteHouseholdConfirm.jsx'
 import GrowPanel from '../components/house/GrowPanel.jsx'
 import HouseholdBar from '../components/house/HouseholdBar.jsx'
 import HouseholdMembersCard from '../components/house/HouseholdMembersCard.jsx'
+import LeaveHouseholdConfirm from '../components/house/LeaveHouseholdConfirm.jsx'
 import PendingInvitations from '../components/house/PendingInvitations.jsx'
 import RenameHouseholdForm from '../components/house/RenameHouseholdForm.jsx'
 import { isAdmin } from '../components/house/householdRoles.js'
@@ -13,8 +14,8 @@ import { useHouseholds } from '../hooks/useHouseholds'
 
 /**
  * My Houses (reached from Profile): the household selector with the rename box,
- * the members of the active house, pending invitations, and (admin only) delete
- * at the very bottom. Creating a house is the button next to the title.
+ * the members of the active house, pending invitations, and at the very bottom
+ * delete (admin) or leave (members). Creating a house is the button next to the title.
  *
  * This page is outside HouseholdLayout, so it owns its own useHouseholds() state.
  */
@@ -133,6 +134,31 @@ function HouseholdPage() {
           )}
 
           <PendingInvitations onJoined={addHousehold} />
+
+          {activeHousehold && !admin && (
+            <div className="flex flex-col items-center border-t border-[#eeefe8] pt-8">
+              <GrowPanel
+                key={activeHousehold.id}
+                label="Leave this house"
+                anchorClassName="mx-auto"
+                triggerClassName="h-12 px-6 text-sm font-semibold text-[#a33d2c]"
+                trigger={
+                  <>
+                    <LogOut aria-hidden="true" size={17} />
+                    <span>Leave this house</span>
+                  </>
+                }
+              >
+                {(close) => (
+                  <LeaveHouseholdConfirm
+                    household={activeHousehold}
+                    onLeft={removeHousehold}
+                    onClose={close}
+                  />
+                )}
+              </GrowPanel>
+            </div>
+          )}
 
           {activeHousehold && admin && (
             <div className="flex flex-col items-center border-t border-[#eeefe8] pt-8 text-center">

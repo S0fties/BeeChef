@@ -72,6 +72,19 @@ def list_household_members(
     return household_service.list_members(db, membership)
 
 
+# Declared before /members/{user_id}, which would otherwise read "me" as an id.
+@router.delete(
+    "/{household_id}/members/me",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def leave_household(
+    membership: HouseholdMember = Depends(get_household_membership),
+    db: Session = Depends(get_db),
+):
+    """Leave a household you are a member of. The owner cannot leave."""
+    household_service.leave_household(db, membership)
+
+
 @router.delete(
     "/{household_id}/members/{user_id}",
     status_code=status.HTTP_204_NO_CONTENT,
