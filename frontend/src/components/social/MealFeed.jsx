@@ -1,5 +1,6 @@
 import { LoaderCircle, Soup } from 'lucide-react'
 import MealPostCard from './MealPostCard.jsx'
+import { canLoadNearEnd, useLoadNearEnd } from '../../hooks/useLoadNearEnd'
 
 // A list of meal posts with its loading, empty and error states. Both the
 // Global and the Friends Feed use it; only the empty state differs.
@@ -23,6 +24,15 @@ function MealFeed({
   pendingReactionIds = null,
   failedReactionPostId = null,
 }) {
+  const showsPosts = !loading && !error && posts.length > 0
+  const endRef = useLoadNearEnd(
+    onLoadMore,
+    showsPosts && hasMore && !loadingMore && !loadMoreError,
+  )
+  // Older posts load by themselves while scrolling. The button is for browsers
+  // that can't do that, and for trying again after a failure.
+  const showLoadMoreButton = !canLoadNearEnd() || Boolean(loadMoreError)
+
   if (loading) {
     return (
       <div className="flex justify-center py-12 text-[#52704d]">
@@ -97,7 +107,17 @@ function MealFeed({
         </p>
       )}
 
-      {hasMore && (
+      {hasMore && !showLoadMoreButton && (
+        <div ref={endRef} className="flex min-h-14 items-center justify-center text-[#52704d]">
+          {loadingMore && (
+            <span role="status" aria-label="Loading more posts">
+              <LoaderCircle aria-hidden="true" size={22} className="animate-spin" />
+            </span>
+          )}
+        </div>
+      )}
+
+      {hasMore && showLoadMoreButton && (
         <div className="mt-5 flex justify-center">
           <button
             type="button"
