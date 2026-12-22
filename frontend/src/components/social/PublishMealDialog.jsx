@@ -18,15 +18,16 @@ const STATUS_BADGES = { approved: 'Cooked', suggested: 'Suggestion' }
 const inputClass =
   'w-full rounded-2xl border border-[#dfe3d8] bg-[#fbfcf9] px-3 text-sm text-[#253b2d] outline-none placeholder:text-[#a0a49a] focus:border-[#6d8a64] focus:ring-2 focus:ring-[#dce7d4]'
 
-// Recipes the user can share: their own (rejected ones left out), then
-// favorites they don't own. Each recipe appears once.
+// Recipes the user can share: their own (rejected ones left out), then public
+// favorites. The backend refuses to share other people's private recipes, such
+// as ones shared with the household. Each recipe appears once.
 function shareableRecipes(own, favorites) {
   const choices = own
     .filter((recipe) => recipe.status !== 'rejected')
     .map((recipe) => ({ ...recipe, badge: STATUS_BADGES[recipe.status] ?? null }))
   const seen = new Set(choices.map((recipe) => recipe.meal_id))
   favorites.forEach((recipe) => {
-    if (!seen.has(recipe.meal_id) && recipe.status !== 'rejected') {
+    if (recipe.is_public && !seen.has(recipe.meal_id) && recipe.status !== 'rejected') {
       seen.add(recipe.meal_id)
       choices.push({ ...recipe, badge: 'Favorite' })
     }

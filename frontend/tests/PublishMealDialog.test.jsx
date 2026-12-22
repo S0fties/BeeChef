@@ -22,7 +22,7 @@ const recipe = (meal_id, title, extra = {}) => ({ meal_id, title, status: 'appro
 const pasta = recipe('r-pasta', 'Tomato pasta')
 const soup = recipe('r-soup', 'Lentil soup', { status: 'suggested' })
 const rejected = recipe('r-rejected', 'Burnt toast', { status: 'rejected' })
-const favoriteCake = recipe('r-cake', 'Carrot cake', { user_id: 99 })
+const favoriteCake = recipe('r-cake', 'Carrot cake', { user_id: 99, is_public: true })
 const publishedPost = { id: 30 }
 
 const deferred = () => {
