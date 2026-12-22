@@ -18,6 +18,7 @@ that a stopped run left behind, so do that before every run.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import random
 import subprocess
@@ -38,6 +39,15 @@ COMMENTS = ("Looks delicious!", "Made this yesterday, the whole house loved it."
             "How long did you leave it in the oven?", "Saving this for the weekend.",
             "I used chickpeas instead of chicken and it worked really well.")
 
+# A tiny but valid JPEG, so that browsers can draw the photos.
+_JPEG = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNi"
+    "UFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8"
+    "fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAAMABADASIAAhEBAxEB/8QAFQABAQAAAAAA"
+    "AAAAAAAAAAAAAwX/xAAWEAEBAQAAAAAAAAAAAAAAAAAAAgH/xAAUAQEAAAAAAAAAAAAAAAAAAAAE/8QAFxEA"
+    "AwEAAAAAAAAAAAAAAAAAAAECA//aAAwDAQACEQMRAD8AoTpp0ElkCs0Iqz//2Q=="
+)
+
 
 @dataclass(frozen=True)
 class Sizes:
@@ -55,9 +65,9 @@ def check_database(name: str | None) -> None:
 
 
 def _photo(rng: random.Random, kb_range: tuple[int, int]) -> bytes:
-    """Bytes with a JPEG signature; like a real photo they do not compress."""
+    """A drawable JPEG, padded to the size of a real photo with random bytes."""
     size = rng.randint(kb_range[0] * 1024, kb_range[1] * 1024)
-    return b"\xff\xd8\xff\xe0" + rng.randbytes(size - 4)
+    return _JPEG + rng.randbytes(size - len(_JPEG))
 
 
 def _recipe_content(rng: random.Random) -> dict:
