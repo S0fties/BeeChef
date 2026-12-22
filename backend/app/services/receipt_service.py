@@ -16,6 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.db.session import release_connection
 from app.models.inventory_entry import InventoryEntry
 from app.models.item import Item, ItemType
 from app.schemas.receipt import (
@@ -226,6 +227,7 @@ def scan_receipt(
     """
     image_bytes, media_type = storage.load(household_id, receipt_id)
     catalog = _load_catalog(db)
+    release_connection(db)
     try:
         lines = scanner.extract(image_bytes, media_type, catalog.listing())
     except NotAReceiptError:

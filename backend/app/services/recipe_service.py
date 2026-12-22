@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.db.session import release_connection
 from app.models.diet import DietType, UserDiet
 from app.models.household_member import HouseholdMember
 from app.models.inventory_entry import InventoryEntry
@@ -574,6 +575,7 @@ def generate_and_save_recipes(
         "avoid_titles": avoid_titles,
     }
 
+    release_connection(db)  # nothing is read or written until the AI has answered
     try:
         raw_result = generator.generate(
             payload.prompt, preferences={**context, "count": SUGGESTION_COUNT}
@@ -1316,13 +1318,14 @@ def _read_and_validate_recipe_photo(photo: UploadFile) -> tuple[bytes, str]:
 
 
 def _moderate_recipe_photo(
-    image_data: bytes, mime_type: str, moderator: ImageModerator | None
+    db: Session, image_data: bytes, mime_type: str, moderator: ImageModerator | None
 ) -> None:
     if moderator is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=_RECIPE_MODERATION_UNAVAILABLE,
         )
+    release_connection(db)
     try:
         is_safe = moderator.is_safe(image_data, mime_type)
     except ImageModerationError as exc:
@@ -1355,7 +1358,7 @@ def set_recipe_photo(
         )
 
     image_data, mime_type = _read_and_validate_recipe_photo(photo)
-    _moderate_recipe_photo(image_data, mime_type, moderator)
+    _moderate_recipe_photo(db, image_data, mime_type, moderator)
 
     now = datetime.now(timezone.utc)
     existing = db.get(RecipeImage, recipe.meal_id)
