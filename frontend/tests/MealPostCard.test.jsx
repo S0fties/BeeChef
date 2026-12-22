@@ -88,18 +88,22 @@ describe('MealPostCard', () => {
     expect(within(card()).getByRole('heading', { name: 'Tomato pasta' })).toBeInTheDocument()
   })
 
-  it('opens the full recipe when the card is clicked', async () => {
+  it('opens the full recipe in a sheet, so the feed keeps its place', async () => {
     const user = userEvent.setup()
     render(<MealPostCard post={basePost} />)
 
     await user.click(within(card()).getByRole('button', { name: /View details/ }))
 
-    const details = screen.getByRole('region', { name: 'Tomato pasta details' })
+    expect(screen.queryByRole('region', { name: 'Tomato pasta details' })).not.toBeInTheDocument()
+    const details = screen.getByRole('dialog', { name: 'Tomato pasta' })
     expect(details).toHaveTextContent('Simmer the tomatoes for 10 minutes.')
     expect(details).toHaveTextContent('tomato')
     // Stock notes would describe the author's kitchen, not the reader's.
     expect(details).not.toHaveTextContent('Pantry staple')
     expect(details).not.toHaveTextContent('In stock')
+
+    await user.click(within(details).getByRole('button', { name: 'Close recipe details' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('is read-only: the recipe card offers no actions in the feed', () => {
@@ -110,11 +114,12 @@ describe('MealPostCard', () => {
     }
   })
 
-  it('shows the recipe card placeholder and loads nothing when there are no photos', () => {
+  it('leaves out the empty photo box and loads nothing when there are no photos', () => {
     render(<MealPostCard post={{ ...basePost, description: null }} />)
 
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
-    expect(within(card()).getByTestId('recipe-cover-placeholder')).toBeInTheDocument()
+    expect(within(card()).queryByText('No photo')).not.toBeInTheDocument()
+    expect(within(card()).getByRole('button', { name: /View details/ })).toBeInTheDocument()
     expect(api.fetchImage).not.toHaveBeenCalled()
   })
 
@@ -123,8 +128,8 @@ describe('MealPostCard', () => {
 
     expect(await screen.findByRole('img', { name: 'Photo 1 of 2' })).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Photo 2 of 2' })).toBeInTheDocument()
-    // The recipe has no photo of its own, so its card keeps the placeholder.
-    expect(within(card()).getByTestId('recipe-cover-placeholder')).toBeInTheDocument()
+    // The recipe has no photo of its own, so its card shows none.
+    expect(within(card()).queryByTestId('recipe-cover-placeholder')).not.toBeInTheDocument()
     expect(within(card()).queryByRole('img', { name: 'Tomato pasta' })).not.toBeInTheDocument()
     expect(api.fetchImage.mock.calls.map(([path]) => path)).toEqual(withPhotos.image_urls)
   })
@@ -143,6 +148,20 @@ describe('MealPostCard', () => {
       'src',
       `blob:${withPhotos.image_urls[0]}`,
     )
+  })
+
+  it('keeps the space of a recipe photo while it loads, so the feed does not jump', () => {
+    api.fetchImage.mockReturnValue(new Promise(() => {}))
+    render(
+      <MealPostCard
+        post={{
+          ...basePost,
+          recipe: { ...recipe, photo_url: '/api/v1/posts/7/recipe-photo?v=1' },
+        }}
+      />,
+    )
+
+    expect(within(card()).getByTestId('recipe-cover-placeholder')).toBeInTheDocument()
   })
 
   it('shows the recipe photo even when the post has no photos of its own', async () => {

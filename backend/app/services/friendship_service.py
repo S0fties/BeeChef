@@ -7,7 +7,9 @@ from sqlalchemy.orm import Session
 
 from app.models.friend_request import FriendRequest, FriendRequestStatus
 from app.models.user import User
-from app.schemas.friend import FriendRequestReceivedRead
+from app.schemas.friend import FriendRequestReceivedRead, FriendSearchResult
+from app.schemas.user_profile import FriendStatus
+from app.services import user_pp_service
 
 _USER_NOT_FOUND_DETAIL = "User not found"
 _REQUEST_NOT_FOUND_DETAIL = "Friend request not found"
@@ -16,18 +18,32 @@ _PENDING_REQUEST_DETAIL = "A pending friend request already exists"
 _ALREADY_FRIENDS_DETAIL = "You're already friends."
 
 
+def _to_results(db: Session, users: list[User]) -> list[FriendSearchResult]:
+    with_photo = user_pp_service.ids_with_photo(db, (user.id for user in users))
+    return [
+        FriendSearchResult(
+            id=user.id,
+            user_name=user.user_name,
+            name=user.name,
+            surname=user.surname,
+            has_photo=user.id in with_photo,
+        )
+        for user in users
+    ]
+
+
 def search_users(
     db: Session,
     current_user: User,
     username: str,
     limit: int = 20,
     offset: int = 0,
-) -> list[User]:
+) -> list[FriendSearchResult]:
     """Find users by a case-insensitive username substring, excluding yourself."""
     query = username.strip()
     if not query:
         return []
-    return list(
+    users = list(
         db.scalars(
             select(User)
             .where(
@@ -39,6 +55,44 @@ def search_users(
             .offset(offset)
         ).all()
     )
+    return _to_results(db, users)
+
+
+def _between(first_user_id: int, second_user_id: int):
+    """Requests between two users, whichever of them sent it."""
+    return or_(
+        and_(
+            FriendRequest.requester_user_id == first_user_id,
+            FriendRequest.recipient_user_id == second_user_id,
+        ),
+        and_(
+            FriendRequest.requester_user_id == second_user_id,
+            FriendRequest.recipient_user_id == first_user_id,
+        ),
+    )
+
+
+def get_friend_status(
+    db: Session, viewer: User, user_id: int
+) -> tuple[FriendStatus, int | None]:
+    """How the viewer and the user are connected, and the pending request's id."""
+    if user_id == viewer.id:
+        return FriendStatus.SELF, None
+    request = db.scalars(
+        select(FriendRequest).where(
+            _between(viewer.id, user_id),
+            FriendRequest.status.in_(
+                [FriendRequestStatus.PENDING, FriendRequestStatus.ACCEPTED]
+            ),
+        )
+    ).first()
+    if request is None:
+        return FriendStatus.NONE, None
+    if request.status == FriendRequestStatus.ACCEPTED:
+        return FriendStatus.FRIENDS, None
+    if request.requester_user_id == viewer.id:
+        return FriendStatus.REQUEST_SENT, request.id
+    return FriendStatus.REQUEST_RECEIVED, request.id
 
 
 def create_friend_request(
@@ -49,19 +103,9 @@ def create_friend_request(
     if db.get(User, friend_user_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, _USER_NOT_FOUND_DETAIL)
 
-    pair_filter = or_(
-        and_(
-            FriendRequest.requester_user_id == requester.id,
-            FriendRequest.recipient_user_id == friend_user_id,
-        ),
-        and_(
-            FriendRequest.requester_user_id == friend_user_id,
-            FriendRequest.recipient_user_id == requester.id,
-        ),
-    )
     existing = db.scalars(
         select(FriendRequest).where(
-            pair_filter,
+            _between(requester.id, friend_user_id),
             FriendRequest.status.in_(
                 [FriendRequestStatus.PENDING, FriendRequestStatus.ACCEPTED]
             ),
@@ -101,6 +145,7 @@ def list_received_requests(
         )
         .order_by(FriendRequest.created_at.desc(), FriendRequest.id.desc())
     ).all()
+    with_photo = user_pp_service.ids_with_photo(db, (user.id for _, user in rows))
     return [
         FriendRequestReceivedRead(
             id=request.id,
@@ -108,6 +153,7 @@ def list_received_requests(
             user_name=sender.user_name,
             name=sender.name,
             surname=sender.surname,
+            has_photo=sender.id in with_photo,
             status=request.status,
             created_at=request.created_at,
         )
@@ -127,6 +173,7 @@ def list_sent_requests(
         )
         .order_by(FriendRequest.created_at.desc(), FriendRequest.id.desc())
     ).all()
+    with_photo = user_pp_service.ids_with_photo(db, (user.id for _, user in rows))
     return [
         FriendRequestReceivedRead(
             id=request.id,
@@ -134,6 +181,7 @@ def list_sent_requests(
             user_name=recipient.user_name,
             name=recipient.name,
             surname=recipient.surname,
+            has_photo=recipient.id in with_photo,
             status=request.status,
             created_at=request.created_at,
         )
@@ -141,8 +189,8 @@ def list_sent_requests(
     ]
 
 
-def list_friends(db: Session, user: User) -> list[User]:
-    return list(
+def list_friends(db: Session, user: User) -> list[FriendSearchResult]:
+    friends = list(
         db.scalars(
             select(User)
             .join(
@@ -162,22 +210,14 @@ def list_friends(db: Session, user: User) -> list[User]:
             .order_by(User.user_name)
         ).all()
     )
+    return _to_results(db, friends)
 
 
 def remove_friend(db: Session, user: User, friend_user_id: int) -> None:
     friendship = db.scalar(
         select(FriendRequest).where(
             FriendRequest.status == FriendRequestStatus.ACCEPTED,
-            or_(
-                and_(
-                    FriendRequest.requester_user_id == user.id,
-                    FriendRequest.recipient_user_id == friend_user_id,
-                ),
-                and_(
-                    FriendRequest.requester_user_id == friend_user_id,
-                    FriendRequest.recipient_user_id == user.id,
-                ),
-            ),
+            _between(user.id, friend_user_id),
         )
     )
     if friendship is None:

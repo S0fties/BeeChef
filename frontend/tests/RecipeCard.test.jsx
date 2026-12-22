@@ -207,6 +207,46 @@ describe('RecipeCard', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('stops the page behind the modal from scrolling until it is closed', async () => {
+    const user = userEvent.setup()
+    const { unmount } = render(<RecipeCard recipe={sampleRecipe} expandMode="modal" />)
+    const trigger = screen.getByRole('button', { expanded: false })
+    expect(document.body.style.overflow).toBe('')
+
+    await user.click(trigger)
+    expect(document.body.style.overflow).toBe('hidden')
+    await user.keyboard('{Escape}')
+    expect(document.body.style.overflow).toBe('')
+
+    // Leaving the page with the modal open must not leave the app locked.
+    await user.click(trigger)
+    unmount()
+    expect(document.body.style.overflow).toBe('')
+  })
+
+  it('moves focus into the modal and back to the card', async () => {
+    const user = userEvent.setup()
+    render(<RecipeCard recipe={sampleRecipe} expandMode="modal" />)
+    const trigger = screen.getByRole('button', { expanded: false })
+
+    await user.click(trigger)
+    const close = screen.getByRole('button', { name: 'Close recipe details' })
+    expect(close).toHaveFocus()
+
+    await user.click(close)
+    expect(trigger).toHaveFocus()
+  })
+
+  it('leaves out the empty photo box only when asked to', () => {
+    const recipe = { ...sampleRecipe, coverUrl: null, cover_url: null, image_url: null, imageUrl: null }
+    const { rerender } = render(<RecipeCard recipe={recipe} />)
+    expect(screen.getByTestId('recipe-cover-placeholder')).toBeInTheDocument()
+
+    rerender(<RecipeCard recipe={recipe} hideEmptyCover />)
+    expect(screen.queryByTestId('recipe-cover-placeholder')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Crispy Chickpea Bowl' })).toBeInTheDocument()
+  })
+
   it('triggers contextual actions without expanding the card (Flow A1)', async () => {
     const user = userEvent.setup()
     const onToggleFavorite = vi.fn()

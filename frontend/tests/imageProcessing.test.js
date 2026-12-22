@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  MAX_AVATAR_SIDE,
   MAX_IMAGE_SIDE,
   fitWithin,
   prepareForUpload,
@@ -41,6 +42,29 @@ describe('toJpegName', () => {
 })
 
 describe('prepareForUpload', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('can shrink a photo further, for profile photos', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 3000, height: 4000 })))
+    const drawImage = vi.fn()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillRect: vi.fn(),
+      drawImage,
+    })
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) =>
+      done(new Blob(['tiny'])),
+    )
+    const file = new File(['a much larger photo'], 'me.png', { type: 'image/png' })
+
+    const result = await prepareForUpload(file, MAX_AVATAR_SIDE)
+
+    expect(result.name).toBe('me.jpg')
+    expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 384, 512)
+  })
+
   it('keeps the original file when the browser cannot process images', async () => {
     // jsdom has no createImageBitmap or canvas drawing, like some old browsers.
     const file = new File(['png'], 'meal.png', { type: 'image/png' })

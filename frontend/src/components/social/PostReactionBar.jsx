@@ -1,4 +1,4 @@
-import { ThumbsDown, ThumbsUp } from 'lucide-react'
+import { MessageCircle, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { EMPTY_REACTIONS } from '../../utils/reactions'
 
 const BUTTONS = [
@@ -19,8 +19,16 @@ const BUTTONS = [
 ]
 
 // Like and dislike buttons with their counts. The pressed button is the
-// viewer's own reaction; clicking it again takes the reaction back.
-function PostReactionBar({ reactions = EMPTY_REACTIONS, pending = false, failed = false, onReact }) {
+// viewer's own reaction; clicking it again takes the reaction back. The
+// comments button is there when onOpenComments is given.
+function PostReactionBar({
+  reactions = EMPTY_REACTIONS,
+  pending = false,
+  failed = false,
+  onReact,
+  commentCount = 0,
+  onOpenComments,
+}) {
   return (
     <div className="mt-3">
       <div className="flex items-center gap-1">
@@ -48,6 +56,17 @@ function PostReactionBar({ reactions = EMPTY_REACTIONS, pending = false, failed 
             </button>
           )
         })}
+        {onOpenComments && (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={onOpenComments}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-[#5d6659] transition-colors hover:bg-[#f1f3ed]"
+          >
+            <MessageCircle aria-hidden="true" size={17} strokeWidth={1.9} />
+            <span className="sr-only">Comments</span> <span>{commentCount}</span>
+          </button>
+        )}
       </div>
       {failed && (
         <p role="alert" className="m-0 mt-1 text-xs text-[#a33d2c]">

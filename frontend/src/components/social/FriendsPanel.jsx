@@ -6,6 +6,7 @@ import {
   Plus,
   UserRoundMinus,
 } from 'lucide-react'
+import PersonLink from './PersonLink.jsx'
 
 function FriendsPanel({
   friends,
@@ -91,17 +92,7 @@ function FriendsPanel({
                 key={friend.id}
                 className="flex items-center gap-3 border-b border-[#e9e9df] px-2 py-4"
               >
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#edf2e8] font-bold text-[#456346]">
-                  {(friend.name || friend.user_name).charAt(0).toUpperCase()}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="m-0 truncate text-sm font-semibold text-[#2e4433]">
-                    {friend.name} {friend.surname}
-                  </p>
-                  <p className="m-0 mt-0.5 truncate text-xs text-[#81867c]">
-                    @{friend.user_name}
-                  </p>
-                </div>
+                <PersonLink person={friend} />
                 {confirmingFriendId === friend.id ? (
                   <div className="flex shrink-0 items-center gap-2">
                     <button

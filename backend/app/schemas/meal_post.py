@@ -24,6 +24,7 @@ class MealPostAuthor(BaseModel):
     user_name: str
     name: str
     surname: str
+    has_photo: bool = False
 
 
 class PostRecipeIngredient(BaseModel):
@@ -71,6 +72,7 @@ class MealPostRead(BaseModel):
     recipe: PostRecipe
     image_urls: list[str]
     reactions: PostReactions = Field(default_factory=PostReactions)
+    comment_count: int = 0
 
 
 class MealPostCount(BaseModel):

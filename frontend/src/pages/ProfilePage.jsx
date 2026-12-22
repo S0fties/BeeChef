@@ -12,6 +12,7 @@ import {
 import { add_photo, get_my_photo } from '../api/user_pp.js'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../services/api'
+import { MAX_AVATAR_SIDE, prepareForUpload } from '../utils/imageProcessing'
 
 const SETTINGS_LINKS = [
   { label: 'Your Houses', to: '/household', icon: Home },
@@ -254,7 +255,7 @@ function ProfilePage() {
     setPhotoError('')
     setUploadingPhoto(true)
     try {
-      await add_photo(file)
+      await add_photo(await prepareForUpload(file, MAX_AVATAR_SIDE))
       const blob = await get_my_photo()
       if (blob && blob.size > 0) {
         setPhotoUrl((prev) => {

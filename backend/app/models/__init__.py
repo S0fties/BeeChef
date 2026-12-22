@@ -12,6 +12,7 @@ from app.models.inventory_entry import InventoryEntry
 from app.models.invitation import Invitation, InvitationStatus
 from app.models.item import Item, ItemType
 from app.models.meal_post import MealImage, MealPost
+from app.models.meal_post_comment import MealPostComment
 from app.models.meal_post_reaction import MealPostReaction, ReactionType
 from app.models.recipe import (
     FavoriteMeal,
@@ -46,6 +47,7 @@ __all__ = [
     "ItemType",
     "MealImage",
     "MealPost",
+    "MealPostComment",
     "MealPostReaction",
     "ReactionType",
     "Recipe",
