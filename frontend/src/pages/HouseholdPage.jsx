@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { ArrowLeft, LoaderCircle, LogOut, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import CreateHouseForm from '../components/house/CreateHouseForm.jsx'
 import DeleteHouseholdConfirm from '../components/house/DeleteHouseholdConfirm.jsx'
@@ -33,6 +33,9 @@ function HouseholdPage() {
   } = useHouseholds()
   const admin = isAdmin(activeHousehold)
   const [renaming, setRenaming] = useState(false)
+  // The cards below the members wait for the first list, so they do not jump down.
+  const [membersLoaded, setMembersLoaded] = useState(false)
+  const handleMembersLoaded = useCallback(() => setMembersLoaded(true), [])
 
   return (
     <section className="w-full space-y-6">
@@ -125,7 +128,11 @@ function HouseholdPage() {
                   />
                 )}
               </div>
-              <HouseholdMembersCard key={activeHousehold.id} household={activeHousehold} />
+              <HouseholdMembersCard
+                key={activeHousehold.id}
+                household={activeHousehold}
+                onLoaded={handleMembersLoaded}
+              />
             </div>
           ) : (
             <p className="m-0 rounded-2xl bg-[#edf2e8] px-4 py-3 text-sm font-medium text-[#36583b]">
@@ -133,69 +140,71 @@ function HouseholdPage() {
             </p>
           )}
 
-          <PendingInvitations onJoined={addHousehold} />
+          <div hidden={Boolean(activeHousehold) && !membersLoaded} className="space-y-6">
+            <PendingInvitations onJoined={addHousehold} />
 
-          {activeHousehold && !admin && (
-            <div className="flex flex-col items-center border-t border-[#eeefe8] pt-8">
-              <GrowPanel
-                key={activeHousehold.id}
-                label="Leave this house"
-                anchorClassName="mx-auto"
-                triggerClassName="h-12 px-6 text-sm font-semibold text-[#a33d2c]"
-                trigger={
-                  <>
-                    <LogOut aria-hidden="true" size={17} />
-                    <span>Leave this house</span>
-                  </>
-                }
-              >
-                {(close) => (
-                  <LeaveHouseholdConfirm
-                    household={activeHousehold}
-                    onLeft={removeHousehold}
-                    onClose={close}
-                  />
-                )}
-              </GrowPanel>
-            </div>
-          )}
+            {activeHousehold && !admin && (
+              <div className="flex flex-col items-center border-t border-[#eeefe8] pt-8">
+                <GrowPanel
+                  key={activeHousehold.id}
+                  label="Leave this house"
+                  anchorClassName="mx-auto"
+                  triggerClassName="h-12 px-6 text-sm font-semibold text-[#a33d2c]"
+                  trigger={
+                    <>
+                      <LogOut aria-hidden="true" size={17} />
+                      <span>Leave this house</span>
+                    </>
+                  }
+                >
+                  {(close) => (
+                    <LeaveHouseholdConfirm
+                      household={activeHousehold}
+                      onLeft={removeHousehold}
+                      onClose={close}
+                    />
+                  )}
+                </GrowPanel>
+              </div>
+            )}
 
-          {activeHousehold && admin && (
-            <div className="flex flex-col items-center border-t border-[#eeefe8] pt-8 text-center">
-              <GrowPanel
-                key={activeHousehold.id}
-                label="Delete this house"
-                anchorClassName="mx-auto"
-                triggerClassName="group h-14 px-8 text-base font-bold text-white"
-                surfaceClassName="border border-[#7a2e21] bg-[#a33d2c] shadow-md group-hover:bg-[#8f3526]"
-                panelSurfaceClassName="border border-[#7a2e21] bg-[#a33d2c]"
-                triggerRadius={{
-                  borderTopLeftRadius: 16,
-                  borderTopRightRadius: 16,
-                  borderBottomLeftRadius: 16,
-                  borderBottomRightRadius: 16,
-                }}
-                trigger={
-                  <>
-                    <TriangleAlert aria-hidden="true" size={20} />
-                    <span>Delete this house</span>
-                    <Trash2 aria-hidden="true" size={20} />
-                  </>
-                }
-              >
-                {(close) => (
-                  <DeleteHouseholdConfirm
-                    household={activeHousehold}
-                    onDeleted={removeHousehold}
-                    onClose={close}
-                  />
-                )}
-              </GrowPanel>
-              <p className="m-0 mt-3 max-w-sm text-xs text-[#a33d2c]">
-                This permanently deletes {activeHousehold.name}.
-              </p>
-            </div>
-          )}
+            {activeHousehold && admin && (
+              <div className="flex flex-col items-center border-t border-[#eeefe8] pt-8 text-center">
+                <GrowPanel
+                  key={activeHousehold.id}
+                  label="Delete this house"
+                  anchorClassName="mx-auto"
+                  triggerClassName="group h-14 px-8 text-base font-bold text-white"
+                  surfaceClassName="border border-[#7a2e21] bg-[#a33d2c] shadow-md group-hover:bg-[#8f3526]"
+                  panelSurfaceClassName="border border-[#7a2e21] bg-[#a33d2c]"
+                  triggerRadius={{
+                    borderTopLeftRadius: 16,
+                    borderTopRightRadius: 16,
+                    borderBottomLeftRadius: 16,
+                    borderBottomRightRadius: 16,
+                  }}
+                  trigger={
+                    <>
+                      <TriangleAlert aria-hidden="true" size={20} />
+                      <span>Delete this house</span>
+                      <Trash2 aria-hidden="true" size={20} />
+                    </>
+                  }
+                >
+                  {(close) => (
+                    <DeleteHouseholdConfirm
+                      household={activeHousehold}
+                      onDeleted={removeHousehold}
+                      onClose={close}
+                    />
+                  )}
+                </GrowPanel>
+                <p className="m-0 mt-3 max-w-sm text-xs text-[#a33d2c]">
+                  This permanently deletes {activeHousehold.name}.
+                </p>
+              </div>
+            )}
+          </div>
         </>
       )}
     </section>

@@ -1,10 +1,23 @@
+import { useState } from "react";
 import { Download, X } from "lucide-react";
 import { usePwaInstall } from "../../hooks/usePwaInstall";
 
-function InstallPromptBanner() {
+/**
+ * The browser offers the install at any moment. With `page` (the path of the open
+ * page) the banner waits for the next page, so it never pushes down what the user
+ * is looking at.
+ */
+function InstallPromptBanner({ page }) {
   const { canInstall, isInstalled, promptInstall, dismissInstall } = usePwaInstall();
+  const [offeredOn, setOfferedOn] = useState(null);
+  const [pageChanged, setPageChanged] = useState(false);
 
-  if (!canInstall || isInstalled) return null;
+  if (canInstall && page) {
+    if (offeredOn === null) setOfferedOn(page);
+    else if (offeredOn !== page && !pageChanged) setPageChanged(true);
+  }
+
+  if (!canInstall || isInstalled || (page && !pageChanged)) return null;
 
   return (
     <aside

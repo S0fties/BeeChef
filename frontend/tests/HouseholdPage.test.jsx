@@ -113,6 +113,32 @@ describe('HouseholdPage loading', () => {
     expect(createTrigger()).toBeEnabled()
   })
 
+  it('shows the cards below the members only when the member list has its height', async () => {
+    const pending = deferred()
+    api.listHouseholds.mockResolvedValue([studentFlat])
+    api.listHouseholdMembers.mockReturnValue(pending.promise)
+    renderPage()
+
+    expect(await screen.findByLabelText('Loading members')).toBeInTheDocument()
+    // Loaded in the meantime, so waiting does not make the page slower.
+    await waitFor(() => expect(api.listInvitations).toHaveBeenCalled())
+    expect(screen.queryByRole('region', { name: 'Join a house' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete this house' })).not.toBeInTheDocument()
+
+    pending.resolve([alex, maya])
+    expect(await screen.findByRole('region', { name: 'Join a house' })).toBeInTheDocument()
+    expect(deleteTrigger()).toBeInTheDocument()
+  })
+
+  it('shows the cards below the members when the members cannot be loaded', async () => {
+    api.listHouseholds.mockResolvedValue([studentFlat])
+    api.listHouseholdMembers.mockRejectedValue(new ApiError(500, 'No members today.'))
+    renderPage()
+
+    expect(await screen.findByText('No members today.')).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Join a house' })).toBeInTheDocument()
+  })
+
   it('links back to the profile page', () => {
     renderPage()
 

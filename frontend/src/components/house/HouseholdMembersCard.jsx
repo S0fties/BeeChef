@@ -12,8 +12,9 @@ import { isAdmin, roleLabel } from './householdRoles.js'
  * on every member except the admin; removing asks for confirmation first.
  *
  * Render it with key={household.id} so its state resets when the house changes.
+ * onLoaded is called once the list, or its error, has taken its place.
  */
-function HouseholdMembersCard({ household }) {
+function HouseholdMembersCard({ household, onLoaded }) {
   const admin = isAdmin(household)
   // The loaded result remembers which house it answers, so a stale list is
   // never shown for another house while the new one is loading.
@@ -38,10 +39,13 @@ function HouseholdMembersCard({ household }) {
           error: err?.message || 'Could not load the members.',
         })
       })
+      .finally(() => {
+        if (!ignore) onLoaded()
+      })
     return () => {
       ignore = true
     }
-  }, [household.id])
+  }, [household.id, onLoaded])
 
   const loading = result.key !== household.id
   const hasRemovable = result.members.some((member) => member.role !== 'owner')

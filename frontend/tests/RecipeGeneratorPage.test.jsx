@@ -211,6 +211,43 @@ describe('RecipeGeneratorPage', () => {
     expect(screen.queryByLabelText(/public/i)).not.toBeInTheDocument()
   })
 
+  it('shows the form in one go once the house and its members are loaded', async () => {
+    let resolveMembers
+    api.listHouseholdMembers.mockReturnValue(
+      new Promise((resolve) => {
+        resolveMembers = resolve
+      }),
+    )
+    mockHouseholds(null)
+    useHouseholds.mockReturnValue({ ...useHouseholds(), loading: true })
+    const { rerenderPage } = renderPage()
+    const form = () => screen.queryByRole('radio', { name: /^Surprise me/ })
+
+    expect(screen.getByLabelText('Loading the form')).toBeInTheDocument()
+    expect(form()).not.toBeInTheDocument()
+
+    mockHouseholds()
+    rerenderPage()
+    expect(form()).not.toBeInTheDocument()
+
+    resolveMembers(HOUSE_MEMBERS)
+    expect(await screen.findByRole('radio', { name: /^Surprise me/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'samcook' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Loading the form')).not.toBeInTheDocument()
+  })
+
+  it('shows the form when the members cannot be loaded or there is no house', async () => {
+    api.listHouseholdMembers.mockRejectedValue(new Error('No members today.'))
+    const { unmount } = renderPage()
+    expect(await screen.findByText('No members today.')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /^Surprise me/ })).toBeInTheDocument()
+    unmount()
+
+    mockHouseholds(null)
+    renderPage()
+    expect(await screen.findByRole('radio', { name: /^Surprise me/ })).toBeInTheDocument()
+  })
+
   it('offers Remove, not Reject, on cooked recipes in the history', async () => {
     const user = userEvent.setup()
     renderPage()
