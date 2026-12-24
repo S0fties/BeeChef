@@ -17,6 +17,8 @@ import {
   USERNAME_MIN_LENGTH,
 } from '../utils/accountRules.js'
 
+const LOGO_SRC = '/icons/icon-512.png'
+
 const inputClass =
   'w-full rounded-xl border border-[#253b2d]/25 bg-white px-3.5 py-2.5 text-sm text-[#253b2d] outline-none transition-colors focus:border-[#253b2d]'
 
@@ -48,6 +50,15 @@ function getImageCandidates(id) {
 }
 
 const PAGES = [
+  {
+    id: 'welcome',
+    title: 'Welcome to BeeChef',
+    description:
+      'Your smart kitchen companion. Cook with what you have, shop for what you need, and share it all!',
+    images: getImageCandidates('welcome'),
+    icon: ChefHat,
+    accent: 'bg-[#36583b] text-white',
+  },
   {
     id: 'social',
     title: 'Social',
@@ -264,6 +275,7 @@ function LoginPage() {
 
   const currentPage = PAGES[activeIndex]
   const PageIcon = currentPage.icon
+  const isWelcome = currentPage.id === 'welcome'
   const attemptIndex = imageAttempts[currentPage.id] ?? 0
   const currentImage = currentPage.images[attemptIndex]
   const imageMissing = !currentImage
@@ -280,9 +292,12 @@ function LoginPage() {
       <header className="z-20 shrink-0 border-b border-[#eeece4] bg-white/90 px-4 py-3 backdrop-blur-md sm:px-8">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#36583b] text-white shadow-sm">
-              <ChefHat className="h-5 w-5" strokeWidth={2} />
-            </span>
+            <img
+              src={LOGO_SRC}
+              alt=""
+              draggable={false}
+              className="h-12 w-12 rounded-xl object-contain sm:h-14 sm:w-14"
+            />
             <div>
               <span className="text-lg font-bold tracking-tight text-[#253b2d] sm:text-xl">
                 BeeChef
@@ -360,6 +375,21 @@ function LoginPage() {
                     }
                     className="max-h-full max-w-full rounded-xl object-contain"
                   />
+                ) : isWelcome ? (
+                  <div className="flex h-full w-full flex-col items-center justify-center gap-4 rounded-xl bg-[#36583b] p-6 text-center text-white">
+                    <img
+                      src={LOGO_SRC}
+                      alt=""
+                      draggable={false}
+                      className="min-h-0 w-44 shrink rounded-3xl object-contain sm:w-72"
+                    />
+                    <p className="m-0 text-3xl font-bold tracking-tight sm:text-5xl">
+                      BeeChef
+                    </p>
+                    <p className="m-0 text-sm text-white/80 sm:text-base">
+                      Smart kitchen, recipes &amp; shared pantry
+                    </p>
+                  </div>
                 ) : (
                   <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-6 text-center">
                     <span
@@ -387,12 +417,12 @@ function LoginPage() {
                       >
                         <PageIcon className="h-4 w-4" strokeWidth={2} />
                       </span>
-                      <h1 className="m-0 truncate text-xl font-bold tracking-tight text-[#253b2d] sm:text-4xl">
+                      <h1 className="m-0 text-xl leading-tight font-bold tracking-tight text-[#253b2d] sm:text-4xl">
                         {currentPage.title}
                       </h1>
                     </div>
                     <span className="shrink-0 text-xs font-semibold tracking-wider text-[#81867c] uppercase">
-                      0{activeIndex + 1} / 0{PAGES.length}
+                      0{activeIndex} / 0{PAGES.length - 1}
                     </span>
                   </div>
 
