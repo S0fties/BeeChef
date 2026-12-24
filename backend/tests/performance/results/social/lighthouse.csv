@@ -1,0 +1,13 @@
+version,page,performance,accessibility,fcp_ms,lcp_ms,tbt_ms,cls,transfer_kb
+before #117,/social,97,96,785,2602,0,0.007,2209
+before #117,/household,92,96,760,2714,0,0.124,351
+before #117,/inventory,97,100,760,2568,0,0.007,493
+before #117,/shopping,96,100,763,2726,0,0.040,273
+before #117,/recipes,73,96,760,2780,15,0.612,351
+before #117,/profile,97,95,765,2573,0,0.000,269
+with #117,/social,79,96,784,5866,0,0.000,2209
+with #117,/household,96,95,759,2714,0,0.000,351
+with #117,/inventory,96,97,760,2715,0,0.000,493
+with #117,/shopping,95,100,762,2792,80,0.040,273
+with #117,/recipes,96,96,762,2787,11,0.000,352
+with #117,/profile,96,95,766,2527,147,0.000,269

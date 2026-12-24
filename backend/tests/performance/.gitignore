@@ -1,0 +1,3 @@
+# Hold login tokens of the test users; made by setup_users.py and seed_social.py.
+perf_users.json
+perf_social.json

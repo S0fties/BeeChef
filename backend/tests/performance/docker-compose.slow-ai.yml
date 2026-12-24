@@ -1,0 +1,18 @@
+# Adds a slow stand-in for Gemini to the perf stack. Run from the repository root:
+#   docker compose -p beechef-perf -f docker-compose.perf.yml \
+#     -f backend/tests/performance/docker-compose.slow-ai.yml up -d --wait
+services:
+  fake_ai:
+    image: python:3.11-slim
+    container_name: beechef_perf_fake_ai
+    command: ["python", "/fake_ai.py"]
+    environment:
+      FAKE_AI_DELAY: ${FAKE_AI_DELAY:-10}
+    volumes:
+      # Relative to the first compose file, so to the repository root.
+      - ./backend/tests/performance/fake_ai.py:/fake_ai.py:ro
+
+  backend:
+    environment:
+      GEMINI_API_KEY: not-a-real-key
+      GOOGLE_GEMINI_BASE_URL: http://fake_ai:8080
