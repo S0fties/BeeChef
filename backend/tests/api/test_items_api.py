@@ -1,5 +1,7 @@
 """API tests for shared catalog items (/api/v1/items) endpoints."""
 
+import pytest
+
 from app.models.household import Household
 from app.models.household_member import HouseholdMember, HouseholdRole
 from app.models.inventory_entry import InventoryEntry
@@ -104,6 +106,29 @@ def test_create_catalog_item_requires_auth_and_returns_409_on_duplicate(client, 
     dup = client.post(ITEMS_URL, json=payload, headers=headers)
     assert dup.status_code == 409
     assert dup.json()["detail"] == "Catalog item with this name already exists"
+
+
+def create_named_item(client, headers, name):
+    payload = {"name": name, "category": "fruit", "subcategory": "tropical"}
+    return client.post(ITEMS_URL, json=payload, headers=headers)
+
+
+@pytest.mark.parametrize("length", [1, 2, 99, 100])
+def test_item_name_accepts_1_to_100_characters(client, length):
+    _, headers = register_and_login(client, email="chef@example.com")
+
+    response = create_named_item(client, headers, "a" * length)
+
+    assert response.status_code == 201
+    assert response.json()["name"] == "a" * length
+
+
+@pytest.mark.parametrize("name", ["", "   ", "a" * 101], ids=["empty", "blank", "too-long"])
+def test_invalid_item_name_is_rejected(client, db_session, name):
+    _, headers = register_and_login(client, email="chef@example.com")
+
+    assert create_named_item(client, headers, name).status_code == 400
+    assert db_session.query(Item).count() == 0
 
 
 def test_create_appliance_forces_default_unit_none(client):

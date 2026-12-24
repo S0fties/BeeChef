@@ -1,5 +1,7 @@
 """API tests for household inventory (/api/v1/inventory) CRUD endpoints."""
 
+import pytest
+
 from app.models.household_member import HouseholdMember, HouseholdRole
 from app.models.item import Item, ItemType
 from tests.helpers import add_household, register_and_login
@@ -99,12 +101,13 @@ def test_inventory_crud_lifecycle_and_default_unit(client, db_session):
     # 5. Update inventory entry
     patch_res = client.patch(
         f"{INVENTORY_URL}/{entry['id']}",
-        json={"quantity": 50, "location": "pantry"},
+        json={"quantity": 0.1, "unit": "kg", "location": "pantry"},
         headers=headers,
     )
     assert patch_res.status_code == 200
     updated = patch_res.json()
-    assert updated["quantity"] == 50.0
+    assert updated["quantity"] == 0.1
+    assert updated["unit"] == "kg"
     assert updated["is_available"] is True
     assert updated["location"] == "pantry"
     assert updated["removed"] is False
@@ -131,6 +134,65 @@ def test_inventory_crud_lifecycle_and_default_unit(client, db_session):
     get_deleted = client.get(f"{INVENTORY_URL}/{app_entry['id']}", headers=headers)
     assert get_deleted.status_code == 404
 
+
+@pytest.mark.parametrize(
+    ("quantity", "expected_status"), [(-0.1, 400), (0, 400), (0.1, 201)]
+)
+def test_added_ingredient_needs_a_quantity_above_zero(
+    client, db_session, quantity, expected_status
+):
+    seed_catalog_items(db_session)
+    user_id, headers = register_and_login(client, email="chef@example.com")
+    add_household(db_session, user_id)
+
+    response = client.post(
+        INVENTORY_URL, json={"item_id": 23001, "quantity": quantity}, headers=headers
+    )
+
+    assert response.status_code == expected_status
+    entries = client.get(INVENTORY_URL, headers=headers).json()
+    assert len(entries) == (1 if expected_status == 201 else 0)
+
+
+@pytest.mark.parametrize(("quantity", "removed"), [(-0.1, True), (0, True), (0.1, False)])
+def test_editing_a_quantity_to_zero_or_less_removes_the_ingredient(
+    client, db_session, quantity, removed
+):
+    seed_catalog_items(db_session)
+    user_id, headers = register_and_login(client, email="chef@example.com")
+    add_household(db_session, user_id)
+    entry = client.post(
+        INVENTORY_URL, json={"item_id": 23001, "quantity": 5}, headers=headers
+    ).json()
+
+    response = client.patch(
+        f"{INVENTORY_URL}/{entry['id']}", json={"quantity": quantity}, headers=headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["removed"] is removed
+    entries = client.get(INVENTORY_URL, headers=headers).json()
+    assert [item["quantity"] for item in entries] == ([] if removed else [quantity])
+
+
+def test_appliance_availability_and_location_can_be_changed(client, db_session):
+    seed_catalog_items(db_session)
+    user_id, headers = register_and_login(client, email="chef@example.com")
+    add_household(db_session, user_id)
+    entry = client.post(
+        INVENTORY_URL, json={"item_id": 81001, "location": "counter"}, headers=headers
+    ).json()
+
+    response = client.patch(
+        f"{INVENTORY_URL}/{entry['id']}",
+        json={"is_available": False, "location": "pantry"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    saved = client.get(f"{INVENTORY_URL}/{entry['id']}", headers=headers).json()
+    assert saved["is_available"] is False
+    assert saved["location"] == "pantry"
 
 def test_user_without_household_gets_empty_list_and_404_on_write(client, db_session):
     seed_catalog_items(db_session)

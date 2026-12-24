@@ -172,7 +172,7 @@ describe('HouseholdPage without a house', () => {
 
     expect(await screen.findByText('You are not part of a house yet.')).toBeInTheDocument()
     expect(createTrigger()).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Join a house' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Join a house' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Choose household' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Members' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Delete this house' })).not.toBeInTheDocument()
@@ -315,6 +315,20 @@ describe('HouseholdPage with houses', () => {
     expect(await within(members).findByRole('alert')).toHaveTextContent(
       'Could not load the members.',
     )
+  })
+
+  it('stores nothing when the create form is left without submitting', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await membersLoaded()
+    await user.click(createTrigger())
+    const panel = screen.getByRole('dialog', { name: 'Create a new house' })
+    await user.type(within(panel).getByLabelText('House name'), 'Beach House')
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(api.createHousehold).not.toHaveBeenCalled()
   })
 
   it('can still create another house from the Create house button', async () => {
@@ -623,7 +637,7 @@ describe('HouseholdPage with houses', () => {
     renderPage()
 
     await screen.findByRole('button', { name: 'Choose household' })
-    expect(screen.getByRole('region', { name: 'Join a house' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Join a house' })).toBeInTheDocument()
   })
 })
 

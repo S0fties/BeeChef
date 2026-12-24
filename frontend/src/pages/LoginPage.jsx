@@ -15,6 +15,7 @@ import GrowPanel from '../components/house/GrowPanel'
 import {
   USERNAME_MAX_LENGTH,
   USERNAME_MIN_LENGTH,
+  PASSWORD_MIN_LENGTH,
 } from '../utils/accountRules.js'
 
 const LOGO_SRC = '/icons/icon-512.png'
@@ -143,6 +144,10 @@ function AuthPanelForm({ initialMode, login, register }) {
       const userName = form.user_name.trim()
       if (userName.length < USERNAME_MIN_LENGTH || userName.length > USERNAME_MAX_LENGTH) {
         setError(`Username must be ${USERNAME_MIN_LENGTH}-${USERNAME_MAX_LENGTH} characters long.`)
+        return
+      }
+      if (form.password.length < PASSWORD_MIN_LENGTH) {
+        setError(`Password must be at least ${PASSWORD_MIN_LENGTH} characters long.`)
         return
       }
     }

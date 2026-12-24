@@ -291,4 +291,102 @@ describe('ShoppingPage UX overhaul', () => {
     })
     expect(await screen.findByText('Lemon')).toBeInTheDocument()
   })
+
+  const listOf = (...entries) => ({
+    id: 1,
+    household_id: household.id,
+    created_at: '2026-12-17T10:00:00Z',
+    updated_at: '2026-12-17T10:00:00Z',
+    entries,
+  })
+
+  it('shows the empty state after the last item is removed', async () => {
+    const user = userEvent.setup()
+    api.getShoppingList
+      .mockResolvedValueOnce(listOf(makeEntry(10, catalogItems[1])))
+      .mockResolvedValue(null)
+    api.removeShoppingListEntry.mockResolvedValue(null)
+    renderShoppingPage()
+
+    await user.click(await screen.findByRole('button', { name: /Remove Tomatoes/i }))
+
+    expect(await screen.findByText('Nothing to buy yet')).toBeInTheDocument()
+    expect(screen.queryByText('Tomatoes')).not.toBeInTheDocument()
+  })
+
+  it('shows the empty state after the list is cleared', async () => {
+    const user = userEvent.setup()
+    api.getShoppingList.mockResolvedValue(listOf(makeEntry(10, catalogItems[1])))
+    api.clearShoppingList.mockResolvedValue(null)
+    renderShoppingPage()
+
+    await user.click(await screen.findByRole('button', { name: /^Clear$/i }))
+    await user.click(screen.getByRole('button', { name: 'Clear list' }))
+
+    expect(await screen.findByText('Nothing to buy yet')).toBeInTheDocument()
+  })
+
+  it('creates an ingredient that is not in the catalog and adds it', async () => {
+    const user = userEvent.setup()
+    const created = { ...catalogItems[0], id: 99001, name: 'Dragon Fruit' }
+    inventoryApi.createCatalogItem.mockResolvedValue(created)
+    api.addShoppingListEntry.mockResolvedValue(listOf(makeEntry(10, created)))
+    renderShoppingPage()
+
+    await user.type(await screen.findByLabelText('Add an ingredient'), 'Dragon Fruit')
+    await user.click(await screen.findByRole('button', { name: /Create & add "Dragon Fruit"/ }))
+
+    await waitFor(() =>
+      expect(api.addShoppingListEntry).toHaveBeenCalledWith(household.id, { item_id: 99001 }),
+    )
+    expect(await screen.findByText('Dragon Fruit')).toBeInTheDocument()
+  })
+
+  it('completes a trip without inventory sync and without keeping unbought items', async () => {
+    const user = userEvent.setup()
+    api.getShoppingList.mockResolvedValue(
+      listOf(makeEntry(10, catalogItems[1], { is_bought: true }), makeEntry(11, catalogItems[2])),
+    )
+    api.completeShoppingList.mockResolvedValue({
+      trip: {
+        id: 50,
+        household_id: household.id,
+        completed_by_user_id: 1,
+        completed_by_name: 'Bee Chef',
+        synced_to_inventory: false,
+        completed_at: '2026-12-17T12:30:00Z',
+        items: [],
+      },
+      remaining_list: null,
+      synced_inventory_count: 0,
+    })
+    renderShoppingPage()
+
+    await user.click(await screen.findByRole('button', { name: /Complete shopping \(1 bought\)/i }))
+    await user.click(
+      screen.getByRole('checkbox', { name: /Add bought items to household inventory/ }),
+    )
+    await user.click(screen.getByRole('checkbox', { name: /Keep 1 remaining unbought item/ }))
+    await user.click(screen.getByRole('button', { name: 'Complete trip' }))
+
+    await waitFor(() =>
+      expect(api.completeShoppingList).toHaveBeenCalledWith(
+        household.id,
+        expect.objectContaining({ sync_to_inventory: false, keep_unbought: false }),
+      ),
+    )
+    await waitFor(() => expect(screen.queryByText('Milk')).not.toBeInTheDocument())
+  })
+
+  it('reports a lost connection and undoes the tick', async () => {
+    const user = userEvent.setup()
+    api.getShoppingList.mockResolvedValue(listOf(makeEntry(10, catalogItems[1])))
+    api.updateShoppingListEntry.mockRejectedValue(new TypeError('Failed to fetch'))
+    renderShoppingPage()
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Mark Tomatoes as bought' }))
+
+    expect(await screen.findByText('Failed to fetch')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Mark Tomatoes as bought' })).not.toBeChecked()
+  })
 })

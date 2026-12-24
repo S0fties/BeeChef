@@ -204,6 +204,24 @@ def test_upload_rejects_invalid_empty_or_oversized_files(client, db_session, own
     assert count_rows(db_session, RecipeImage) == 0
 
 
+@pytest.mark.parametrize(
+    ("extra_bytes", "expected_status"), [(-1, 200), (0, 200), (1, 413)]
+)
+def test_photo_size_limit_is_exact(
+    client, db_session, owner, monkeypatch, extra_bytes, expected_status
+):
+    user_id, headers = owner
+    recipe = add_recipe(db_session, user_id)
+    monkeypatch.setattr(settings, "MAX_FILE_SIZE_MB", 1)
+    photo = PNG.ljust(1024 * 1024 + extra_bytes, b"\x00")
+
+    response = upload_photo(
+        client, headers, recipe.meal_id, "soup.png", photo, "image/png"
+    )
+
+    assert response.status_code == expected_status
+
+
 def test_moderation_rejects_unsafe_or_unavailable_service(client, db_session, owner):
     user_id, headers = owner
     recipe = add_recipe(db_session, user_id)

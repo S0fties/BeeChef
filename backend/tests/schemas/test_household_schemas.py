@@ -16,6 +16,12 @@ def test_create_rejects_invalid_name(name):
         HouseholdCreate(name=name)
 
 
+@pytest.mark.parametrize("schema", [HouseholdCreate, HouseholdUpdate])
+@pytest.mark.parametrize("length", [1, 2, 99, 100])
+def test_name_accepts_1_to_100_characters(schema, length):
+    assert schema(name="a" * length).name == "a" * length
+
+
 def test_update_requires_at_least_one_field():
     with pytest.raises(ValidationError):
         HouseholdUpdate()

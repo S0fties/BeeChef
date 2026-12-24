@@ -552,6 +552,19 @@ def test_fork_private_recipe_of_another_user_returns_403(client, db_session):
     assert res.status_code == 403
 
 
+def test_another_users_recipe_cannot_be_edited(client, db_session):
+    author_id, author_headers = register_and_login(client, email="edit_author@example.com")
+    _, other_headers = register_and_login(client, email="edit_other@example.com")
+    recipe = _seed_recipe(db_session, author_id, "Public Lentil Soup", ["vegan"])
+
+    res = client.patch(
+        f"/api/recipes/{recipe.meal_id}", json={"title": "Taken over"}, headers=other_headers
+    )
+
+    assert res.status_code == 403
+    saved = client.get(f"/api/recipes/{recipe.meal_id}", headers=author_headers).json()
+    assert saved["title"] == "Public Lentil Soup"
+
 def test_fork_missing_recipe_returns_404(client):
     _, headers = register_and_login(client, email="missing@example.com")
     res = client.post(f"/api/recipes/{uuid4()}/fork", headers=headers)

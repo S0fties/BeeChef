@@ -9,6 +9,7 @@ import SettingsPage from '../src/pages/SettingsPage.jsx'
 vi.mock('../src/context/AuthContext', () => ({ useAuth: vi.fn() }))
 
 const LENGTH_ERROR = 'Username must be 3-30 characters long.'
+const PASSWORD_ERROR = 'Password must be at least 3 characters long.'
 
 const auth = {
   login: vi.fn(),
@@ -28,7 +29,7 @@ beforeEach(() => {
 })
 
 describe('username rules when registering', () => {
-  async function register(userName) {
+  async function register(userName, password = 'secret') {
     const user = userEvent.setup()
     renderPage(<LoginPage />, null)
     await user.click(screen.getByRole('button', { name: 'Register' }))
@@ -37,7 +38,7 @@ describe('username rules when registering', () => {
       Surname: 'Chen',
       Username: userName,
       Email: 'maya@example.com',
-      Password: 'secret',
+      Password: password,
     }
     for (const [field, value] of Object.entries(values)) {
       // Set directly: typing stops at maxLength, but the check must not rely on that.
@@ -66,6 +67,20 @@ describe('username rules when registering', () => {
     )
     expect(screen.queryByText(LENGTH_ERROR)).not.toBeInTheDocument()
   })
+
+  it('refuses a password of 2 characters and accepts one of 3', async () => {
+    await register('maya', 'ab')
+
+    expect(await screen.findByText(PASSWORD_ERROR)).toBeInTheDocument()
+    expect(auth.register).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByPlaceholderText('Password'), { target: { value: 'abc' } })
+    fireEvent.submit(screen.getByPlaceholderText('Password').closest('form'))
+
+    await vi.waitFor(() =>
+      expect(auth.register).toHaveBeenCalledWith(expect.objectContaining({ password: 'abc' })),
+    )
+  })
 })
 
 describe('username rules in the settings', () => {
@@ -93,5 +108,30 @@ describe('username rules in the settings', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent('Username updated successfully!')
     expect(auth.changeUsername).toHaveBeenCalledWith(userName)
+  })
+})
+
+describe('password rules in the settings', () => {
+  it('refuses a new password of 2 characters and accepts one of 3', async () => {
+    const user = userEvent.setup()
+    renderPage(<SettingsPage />, { user_name: 'maya', name: 'Maya', surname: 'Chen' })
+    await user.click(screen.getByRole('button', { name: 'Change Password' }))
+    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'secret' } })
+    const field = screen.getByLabelText('New Password')
+
+    fireEvent.change(field, { target: { value: 'ab' } })
+    fireEvent.submit(field.closest('form'))
+
+    expect(await screen.findByText(PASSWORD_ERROR)).toBeInTheDocument()
+    expect(auth.changePassword).not.toHaveBeenCalled()
+
+    fireEvent.change(field, { target: { value: 'abc' } })
+    fireEvent.submit(field.closest('form'))
+
+    await vi.waitFor(() =>
+      expect(auth.changePassword).toHaveBeenCalledWith(
+        expect.objectContaining({ new_password: 'abc' }),
+      ),
+    )
   })
 })

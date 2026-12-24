@@ -184,6 +184,19 @@ def test_upload_rejects_oversized_image(client, member, storage, monkeypatch):
     assert stored_files(storage) == []
 
 
+@pytest.mark.parametrize(
+    ("extra_bytes", "expected_status"), [(-1, 201), (0, 201), (1, 413)]
+)
+def test_upload_size_limit_is_exact(
+    client, member, storage, monkeypatch, extra_bytes, expected_status
+):
+    _, headers = member
+    monkeypatch.setattr(settings, "MAX_FILE_SIZE_MB", 1)
+    photo = PNG.ljust(1024 * 1024 + extra_bytes, b"\x00")
+
+    assert upload(client, headers, photo).status_code == expected_status
+
+
 def test_upload_requires_authentication(client, storage):
     assert upload(client, {}).status_code == 401
 

@@ -147,6 +147,21 @@ describe('PreferencesPage (FR-24)', () => {
     expect(within(tile).getByText('Marked as allergic')).toBeInTheDocument()
   })
 
+  it('stores nothing when the picker is left without saving', async () => {
+    const user = userEvent.setup()
+    preferencesApi.fetchPreferences.mockResolvedValue(prefs())
+    renderPage()
+
+    await openSection(user, 'Preferred')
+    await user.click(screen.getByRole('button', { name: 'Add preference' }))
+    await user.type(screen.getByRole('textbox', { name: 'Search catalog' }), 'Lemon')
+    await user.click(screen.getByRole('checkbox', { name: 'Lemon' }))
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+
+    expect(await screen.findByRole('heading', { name: 'Food Preferences' })).toBeInTheDocument()
+    expect(preferencesApi.addItemPreferences).not.toHaveBeenCalled()
+  })
+
   it('keeps the picker open and shows the error when saving fails', async () => {
     const user = userEvent.setup()
     preferencesApi.fetchPreferences.mockResolvedValue(prefs())

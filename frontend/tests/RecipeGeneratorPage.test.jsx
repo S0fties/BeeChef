@@ -599,6 +599,22 @@ describe('RecipeGeneratorPage', () => {
     expect(screen.getByText('Tomato Soup')).toBeInTheDocument()
   })
 
+  it('shows empty states for a new user without history or favorites', async () => {
+    const user = userEvent.setup()
+    recipesApi.fetchRecipes.mockResolvedValue([])
+    renderPage()
+
+    await user.click(await screen.findByRole('tab', { name: 'Recipe history' }))
+    expect(
+      await screen.findByText('No cooked meals yet. Recipes you approve appear here.'),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Favorites' }))
+    expect(
+      await screen.findByText('No favorites yet. Tap the heart on a recipe to save it.'),
+    ).toBeInTheDocument()
+  })
+
   it('shows approved recipes in history with a tag filter, and favorites separately', async () => {
     const user = userEvent.setup()
     recipesApi.fetchFavoriteRecipes.mockResolvedValue([{ ...COOKED, is_favorite: true }])

@@ -341,3 +341,50 @@ def test_friend_requests_say_whether_the_other_person_has_a_photo(client, db_ses
 
     assert (received["user_id"], received["has_photo"]) == (sender_id, True)
     assert (sent["user_id"], sent["has_photo"]) == (recipient_id, False)
+
+
+def test_cannot_send_a_request_to_a_friend(client, db_session):
+    user_id, headers = register_and_login(client, email="user@example.com")
+    friend_id, friend_headers = register_and_login(client, email="friend@example.com")
+    add_friendship(db_session, user_id, friend_id)
+
+    from_user = send_request(client, headers, friend_id)
+    from_friend = send_request(client, friend_headers, user_id)
+
+    assert from_user.status_code == from_friend.status_code == 409
+    assert from_user.json() == {"detail": "You're already friends."}
+    assert count_rows(db_session, FriendRequest) == 1
+
+
+def test_cancelled_request_cannot_be_accepted(client):
+    _, sender_headers = register_and_login(client, email="sender@example.com")
+    recipient_id, recipient_headers = register_and_login(
+        client, email="recipient@example.com"
+    )
+    request_url = (
+        f"{FRIENDS_URL}/requests/"
+        f"{send_request(client, sender_headers, recipient_id).json()['id']}"
+    )
+    assert client.delete(request_url, headers=sender_headers).status_code == 204
+
+    response = client.post(f"{request_url}/accept", headers=recipient_headers)
+
+    assert response.status_code == 404
+    assert client.get(FRIENDS_URL, headers=recipient_headers).json() == []
+
+
+def test_declined_request_cannot_be_accepted(client):
+    _, sender_headers = register_and_login(client, email="sender@example.com")
+    recipient_id, recipient_headers = register_and_login(
+        client, email="recipient@example.com"
+    )
+    request_url = (
+        f"{FRIENDS_URL}/requests/"
+        f"{send_request(client, sender_headers, recipient_id).json()['id']}"
+    )
+    assert client.post(f"{request_url}/decline", headers=recipient_headers).status_code == 204
+
+    response = client.post(f"{request_url}/accept", headers=recipient_headers)
+
+    assert response.status_code == 409
+    assert client.get(FRIENDS_URL, headers=recipient_headers).json() == []

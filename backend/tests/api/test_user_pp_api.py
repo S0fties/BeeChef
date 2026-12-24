@@ -117,7 +117,11 @@ def test_unauthenticated_requests_are_rejected(client):
 
 
 def test_rejects_unsupported_and_empty_photos(client, db_session, maya):
-    _, headers = maya
+    user_id, headers = maya
+    saved = client.post(
+        USER_PP_URL, files={"photo": ("avatar.png", PNG, "image/png")}, headers=headers
+    )
+    assert saved.status_code == 200
 
     bad_type = client.post(
         USER_PP_URL,
@@ -139,7 +143,10 @@ def test_rejects_unsupported_and_empty_photos(client, db_session, maya):
         headers=headers,
     )
     assert empty.status_code == 400
-    assert count_rows(db_session, UserPP) == 0
+    # The previous photo stays.
+    saved_photo = client.get(f"{USER_PP_URL}/{user_id}", headers=headers)
+    assert saved_photo.status_code == 200
+    assert saved_photo.content == PNG
 
 
 def test_rejects_oversized_photo(client, monkeypatch, db_session, maya):
@@ -153,3 +160,17 @@ def test_rejects_oversized_photo(client, monkeypatch, db_session, maya):
     )
     assert res.status_code == 413
     assert count_rows(db_session, UserPP) == 0
+
+
+@pytest.mark.parametrize(
+    ("extra_bytes", "expected_status"), [(-1, 200), (0, 200), (1, 413)]
+)
+def test_photo_size_limit_is_exact(client, monkeypatch, maya, extra_bytes, expected_status):
+    monkeypatch.setattr(settings, "MAX_FILE_SIZE_MB", 1)
+    photo = PNG.ljust(1024 * 1024 + extra_bytes, b"\x00")
+
+    response = client.post(
+        USER_PP_URL, files={"photo": ("avatar.png", photo, "image/png")}, headers=maya[1]
+    )
+
+    assert response.status_code == expected_status

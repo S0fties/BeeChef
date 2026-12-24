@@ -279,6 +279,31 @@ describe('App authentication', () => {
     expect(api.login).not.toHaveBeenCalled()
   })
 
+  it('reports the failure and starts no session when the server cannot be reached', async () => {
+    const user = userEvent.setup()
+    api.login.mockRejectedValue(new TypeError('Failed to fetch'))
+    api.register.mockRejectedValue(new TypeError('Failed to fetch'))
+    renderApp('/login', { authenticated: false })
+
+    await user.click(await screen.findByRole('button', { name: 'Log in' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Log in' })
+    await user.type(within(dialog).getByPlaceholderText('Email'), 'chef@example.com')
+    await user.type(within(dialog).getByPlaceholderText('Password'), 'correct-horse-battery')
+    await user.click(within(dialog).getByRole('button', { name: 'Log in' }))
+    expect(await screen.findByText('Failed to fetch')).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Need an account? Register' }))
+    expect(screen.queryByText('Failed to fetch')).not.toBeInTheDocument()
+    await user.type(within(dialog).getByPlaceholderText('Name'), 'Bee')
+    await user.type(within(dialog).getByPlaceholderText('Surname'), 'Chef')
+    await user.type(within(dialog).getByPlaceholderText('Username'), 'beechef')
+    await user.click(within(dialog).getByRole('button', { name: 'Register' }))
+
+    expect(await screen.findByText('Failed to fetch')).toBeInTheDocument()
+    expect(api.register).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem('access_token')).toBeNull()
+  })
+
   it('shows the user details on the account settings page and logs out', async () => {
     const user = userEvent.setup()
     renderApp('/profile')
