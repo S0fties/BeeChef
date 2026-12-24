@@ -1,5 +1,7 @@
 """API tests for household shopping lists (/api/v1/shopping-list)."""
 
+import pytest
+
 from app.models.inventory_entry import InventoryEntry
 from app.models.item import Item, ItemType
 from app.models.household_member import HouseholdMember, HouseholdRole
@@ -633,3 +635,155 @@ def test_complete_shopping_trip_inventory_sync_and_history(client, db_session):
         == []
     )
     assert db_session.query(ShoppingTripItem).count() == 0
+
+
+@pytest.mark.parametrize(
+    ("quantity", "expected_status"), [(-0.1, 400), (0, 400), (0.1, 200)]
+)
+def test_bought_item_needs_a_quantity_above_zero(
+    client, db_session, quantity, expected_status
+):
+    seed_catalog_items(db_session)
+    user_id, headers = register_and_login(client, email="shopper@example.com")
+    household = add_household(db_session, user_id)
+    params = {"household_id": household.id}
+    added = client.post(
+        f"{SHOPPING_URL}/entries", params=params, json={"item_id": 23001}, headers=headers
+    )
+    entry_id = added.json()["entries"][0]["id"]
+    client.patch(
+        f"{SHOPPING_URL}/entries/{entry_id}",
+        params=params,
+        json={"is_bought": True},
+        headers=headers,
+    )
+
+    response = client.post(
+        f"{SHOPPING_URL}/complete",
+        params=params,
+        json={
+            "sync_to_inventory": True,
+            "items": [{"entry_id": entry_id, "quantity": quantity, "unit": "g"}],
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == expected_status
+    stock = [entry.quantity for entry in db_session.query(InventoryEntry).all()]
+    assert stock == ([quantity] if expected_status == 200 else [])
+    assert db_session.query(ShoppingTrip).count() == len(stock)
+
+
+def _list_with_one_bought_item(client, db_session, bought_item_id=23001):
+    """A list with one bought item and an unbought lemon; returns (household, params, headers)."""
+    seed_catalog_items(db_session)
+    user_id, headers = register_and_login(client, email="shopper@example.com")
+    household = add_household(db_session, user_id)
+    params = {"household_id": household.id}
+    for item_id in (bought_item_id, 11001):
+        added = client.post(
+            f"{SHOPPING_URL}/entries", params=params, json={"item_id": item_id}, headers=headers
+        )
+        assert added.status_code == 201, added.text
+    entry_id = next(e["id"] for e in added.json()["entries"] if e["item_id"] == bought_item_id)
+    ticked = client.patch(
+        f"{SHOPPING_URL}/entries/{entry_id}",
+        params=params,
+        json={"is_bought": True},
+        headers=headers,
+    )
+    assert ticked.status_code == 200
+    return entry_id, params, headers
+
+
+def test_trip_without_inventory_sync_leaves_the_inventory_unchanged(client, db_session):
+    _, params, headers = _list_with_one_bought_item(client, db_session)
+
+    completed = client.post(
+        f"{SHOPPING_URL}/complete",
+        params=params,
+        json={"sync_to_inventory": False, "keep_unbought": True},
+        headers=headers,
+    )
+
+    assert completed.status_code == 200
+    assert completed.json()["synced_inventory_count"] == 0
+    assert completed.json()["trip"]["synced_to_inventory"] is False
+    assert db_session.query(InventoryEntry).count() == 0
+    assert db_session.query(ShoppingTrip).count() == 1
+
+
+def test_trip_without_keeping_unbought_items_deletes_the_list(client, db_session):
+    _, params, headers = _list_with_one_bought_item(client, db_session)
+
+    completed = client.post(
+        f"{SHOPPING_URL}/complete",
+        params=params,
+        json={"sync_to_inventory": False, "keep_unbought": False},
+        headers=headers,
+    )
+
+    assert completed.status_code == 200
+    assert completed.json()["remaining_list"] is None
+    assert client.get(SHOPPING_URL, params=params, headers=headers).json() is None
+    assert db_session.query(ShoppingListEntry).count() == 0
+    trips = client.get(f"{SHOPPING_URL}/history", params=params, headers=headers).json()
+    assert [item["item_name"] for item in trips[0]["items"]] == ["Tomatoes"]
+
+
+def test_bought_quantity_without_any_unit_changes_nothing(client, db_session):
+    db_session.add(
+        Item(
+            id=99001,
+            name="Homemade Stock",
+            item_type=ItemType.INGREDIENT,
+            category="SPICE_SAUCE",
+            subcategory="DRY_SPICE",
+            default_unit=None,
+        )
+    )
+    db_session.commit()
+    entry_id, params, headers = _list_with_one_bought_item(client, db_session, 99001)
+
+    response = client.post(
+        f"{SHOPPING_URL}/complete",
+        params=params,
+        json={
+            "sync_to_inventory": True,
+            "items": [{"entry_id": entry_id, "quantity": 2, "unit": None}],
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 400
+    assert "Homemade Stock" in response.json()["detail"]
+    assert db_session.query(ShoppingTrip).count() == 0
+    assert db_session.query(InventoryEntry).count() == 0
+    assert db_session.query(ShoppingListEntry).count() == 2
+
+
+def test_newly_created_ingredient_can_be_added_to_the_list(client, db_session):
+    user_id, headers = register_and_login(client, email="shopper@example.com")
+    params = {"household_id": add_household(db_session, user_id).id}
+    created = client.post(
+        "/api/v1/items",
+        json={
+            "name": "Dragon Fruit",
+            "item_type": "ingredient",
+            "category": "FRUIT",
+            "subcategory": "CITRUS",
+            "default_unit": "piece",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+
+    added = client.post(
+        f"{SHOPPING_URL}/entries",
+        params=params,
+        json={"item_id": created.json()["id"]},
+        headers=headers,
+    )
+
+    assert added.status_code == 201
+    assert [entry["item"]["name"] for entry in added.json()["entries"]] == ["Dragon Fruit"]

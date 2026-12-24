@@ -454,6 +454,75 @@ describe('InventoryPage UI and API integration', () => {
     })
   })
 
+  it('asks for a valid quantity when it is cleared and keeps the old value', async () => {
+    const user = userEvent.setup()
+    const fetchMock = mockFetchImplementation(structuredClone(INITIAL_INVENTORY))
+    vi.stubGlobal('fetch', fetchMock)
+    renderInventory()
+
+    await user.click(await screen.findByRole('button', { name: 'Edit Tomatoes' }))
+    const dialog = await screen.findByRole('dialog', { name: /Edit Tomatoes/i })
+    await user.clear(within(dialog).getByLabelText('Quantity'))
+    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Please enter a valid quantity.')
+    expect(fetchMock.mock.calls.some(([, opts]) => opts?.method === 'PATCH')).toBe(false)
+    expect(screen.getByText('500 g')).toBeInTheDocument()
+  })
+
+  it('changes the availability and location of an appliance', async () => {
+    const user = userEvent.setup()
+    const fetchMock = mockFetchImplementation(structuredClone(INITIAL_INVENTORY))
+    vi.stubGlobal('fetch', fetchMock)
+    renderInventory()
+
+    await user.click(await screen.findByRole('button', { name: 'Edit Air Fryer' }))
+    const dialog = await screen.findByRole('dialog', { name: /Edit Air Fryer/i })
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Available in household' }))
+    await user.selectOptions(within(dialog).getByLabelText('Storage Location'), 'pantry')
+    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const patch = fetchMock.mock.calls.find(([, opts]) => opts?.method === 'PATCH')
+    expect(JSON.parse(patch[1].body)).toMatchObject({ is_available: false, location: 'pantry' })
+  })
+
+  it('shows the empty state on the Appliances tab of a new household', async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal('fetch', mockFetchImplementation([]))
+    renderInventory()
+
+    await screen.findByText('Your pantry inventory is empty')
+    await user.click(screen.getByRole('tab', { name: 'Appliances' }))
+
+    expect(screen.getByText('Your pantry inventory is empty')).toBeInTheDocument()
+    expect(screen.queryByTestId('appliances-section')).not.toBeInTheDocument()
+  })
+
+  it('reports a lost connection while saving and keeps the saved quantity', async () => {
+    const user = userEvent.setup()
+    const online = mockFetchImplementation(structuredClone(INITIAL_INVENTORY))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url, options) =>
+        options?.method === 'PATCH'
+          ? Promise.reject(new TypeError('Failed to fetch'))
+          : online(url, options),
+      ),
+    )
+    renderInventory()
+
+    await user.click(await screen.findByRole('button', { name: 'Edit Tomatoes' }))
+    const dialog = await screen.findByRole('dialog', { name: /Edit Tomatoes/i })
+    await user.clear(within(dialog).getByLabelText('Quantity'))
+    await user.type(within(dialog).getByLabelText('Quantity'), '750')
+    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Failed to fetch')
+    expect(screen.getByText('500 g')).toBeInTheDocument()
+    expect(screen.queryByText('750 g')).not.toBeInTheDocument()
+  })
+
   it('deletes an item via Delete Item confirmation modal', async () => {
     const user = userEvent.setup()
     const state = structuredClone(INITIAL_INVENTORY)

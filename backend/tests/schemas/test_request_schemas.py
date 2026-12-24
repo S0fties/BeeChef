@@ -50,6 +50,29 @@ def test_blank_name_fields_are_rejected(field):
         user_create(**{field: "   "})
 
 
+@pytest.mark.parametrize("field", ["name", "surname"])
+@pytest.mark.parametrize("length", [1, 2, 49, 50])
+def test_name_fields_accept_1_to_50_characters(field, length):
+    assert getattr(user_create(**{field: "a" * length}), field) == "a" * length
+
+
+@pytest.mark.parametrize("field", ["name", "surname"])
+def test_name_fields_over_50_characters_are_rejected(field):
+    with pytest.raises(ValidationError):
+        user_create(**{field: "a" * 51})
+
+
+@pytest.mark.parametrize("length", [0, 1, 2])
+def test_password_shorter_than_three_characters_is_rejected(length):
+    with pytest.raises(ValidationError):
+        user_create(password="x" * length)
+
+
+@pytest.mark.parametrize("length", [3, 4, 71, 72])
+def test_password_from_3_characters_to_72_bytes_is_accepted(length):
+    assert user_create(password="x" * length).password == "x" * length
+
+
 def test_password_over_72_bytes_is_rejected():
     """bcrypt only uses the first 72 bytes, so a longer password would be silently cut."""
     with pytest.raises(ValidationError):
@@ -64,6 +87,11 @@ def test_password_over_72_bytes_is_rejected():
 def test_user_name_must_be_3_to_30_characters(user_name):
     with pytest.raises(ValidationError):
         user_create(user_name=user_name)
+
+
+@pytest.mark.parametrize("length", [3, 4, 29, 30])
+def test_user_name_accepts_3_to_30_characters(length):
+    assert user_create(user_name="a" * length).user_name == "a" * length
 
 
 def test_user_name_length_is_checked_after_trimming():
@@ -95,6 +123,19 @@ def test_password_change_rejects_a_new_password_over_72_bytes():
         PasswordChange(current_password="old-secret", new_password="x" * 73)
 
 
+@pytest.mark.parametrize("length", [0, 1, 2])
+def test_password_change_rejects_fewer_than_three_characters(length):
+    with pytest.raises(ValidationError):
+        PasswordChange(current_password="old-secret", new_password="x" * length)
+
+
+@pytest.mark.parametrize("length", [3, 4, 71, 72])
+def test_password_change_accepts_3_characters_to_72_bytes(length):
+    change = PasswordChange(current_password="old-secret", new_password="x" * length)
+
+    assert change.new_password == "x" * length
+
+
 # ---------- UsernameChange ----------
 
 def test_username_change_rejects_names_shorter_than_three_characters():
@@ -105,6 +146,11 @@ def test_username_change_rejects_names_shorter_than_three_characters():
 def test_username_change_follows_the_registration_length_limit():
     with pytest.raises(ValidationError):
         UsernameChange(new_user_name="m" * 31)
+
+
+@pytest.mark.parametrize("length", [3, 4, 29, 30])
+def test_username_change_accepts_3_to_30_characters(length):
+    assert UsernameChange(new_user_name="m" * length).new_user_name == "m" * length
 
 
 def test_username_change_rejects_a_name_that_is_only_spaces():
@@ -121,6 +167,26 @@ def test_recipe_title_is_trimmed():
 def test_blank_recipe_title_is_rejected():
     with pytest.raises(ValidationError):
         recipe_create(title="   ")
+
+
+@pytest.mark.parametrize("length", [1, 2, 199, 200])
+def test_recipe_title_accepts_1_to_200_characters(length):
+    assert recipe_create(title="a" * length).title == "a" * length
+
+
+def test_recipe_title_over_200_characters_is_rejected():
+    with pytest.raises(ValidationError):
+        recipe_create(title="a" * 201)
+
+
+def test_prep_time_of_zero_minutes_is_rejected():
+    with pytest.raises(ValidationError):
+        recipe_create(total_prep_minutes=0)
+
+
+@pytest.mark.parametrize("minutes", [1, 2])
+def test_prep_time_accepts_one_minute_or_more(minutes):
+    assert recipe_create(total_prep_minutes=minutes).total_prep_minutes == minutes
 
 
 def test_shared_recipe_needs_a_household():
@@ -145,9 +211,31 @@ def test_servings_must_be_between_1_and_12(servings):
         recipe_create(servings=servings)
 
 
+@pytest.mark.parametrize("servings", [1, 2, 11, 12])
+def test_servings_from_1_to_12_are_accepted(servings):
+    assert recipe_create(servings=servings).servings == servings
+
+
 def test_recipe_needs_at_least_one_block():
     with pytest.raises(ValidationError):
         recipe_create(blocks=[])
+
+
+def test_recipe_block_without_steps_is_rejected():
+    with pytest.raises(ValidationError):
+        recipe_create(blocks=[{**BLOCKS[0], "steps": []}])
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_recipe_accepts_one_step_or_more(count):
+    steps = [
+        {"step_order": order, "action": "mix", "instruction_text": "Mix."}
+        for order in range(1, count + 1)
+    ]
+
+    created = recipe_create(blocks=[{**BLOCKS[0], "steps": steps}])
+
+    assert len(created.blocks[0].steps) == count
 
 
 def test_recipe_step_needs_instruction_text():
@@ -196,6 +284,17 @@ def test_generate_request_rejects_unknown_diets():
 def test_generate_request_time_limit_range(minutes):
     with pytest.raises(ValidationError):
         RecipeGenerateRequest(max_prep_minutes=minutes)
+
+
+@pytest.mark.parametrize("servings", [0, 13])
+def test_generate_request_rejects_servings_outside_1_to_12(servings):
+    with pytest.raises(ValidationError):
+        RecipeGenerateRequest(servings=servings)
+
+
+@pytest.mark.parametrize("servings", [1, 2, 11, 12])
+def test_generate_request_accepts_1_to_12_servings(servings):
+    assert RecipeGenerateRequest(servings=servings).servings == servings
 
 
 def test_generate_request_blank_wish_becomes_none():

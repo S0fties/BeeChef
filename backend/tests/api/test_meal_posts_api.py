@@ -189,7 +189,26 @@ def test_description_has_a_length_limit(client, db_session, maya, recipe):
     assert publish(client, maya[1], recipe.meal_id, description="x" * 501).status_code == 400
 
 
+@pytest.mark.parametrize("length", [0, 1, 499])
+def test_description_within_the_limit_is_accepted(client, maya, recipe, length):
+    response = publish(client, maya[1], recipe.meal_id, description="x" * length)
+
+    assert response.status_code == 201
+    assert response.json()["description"] == ("x" * length or None)
+
+
 # ---------- photo validation ----------
+
+@pytest.mark.parametrize(
+    ("count", "expected_status"), [(0, 201), (1, 201), (3, 201), (4, 201), (5, 400)]
+)
+def test_post_accepts_up_to_four_photos(client, maya, recipe, count, expected_status):
+    photo = ("meal.png", PNG, "image/png")
+
+    response = publish(client, maya[1], recipe.meal_id, images=[photo] * count)
+
+    assert response.status_code == expected_status
+
 
 def test_photo_count_is_limited(client, db_session, maya, recipe, monkeypatch):
     monkeypatch.setattr(settings, "MAX_POST_IMAGES", 2)
@@ -219,6 +238,22 @@ def test_one_bad_photo_rejects_the_whole_post(client, db_session, maya, recipe, 
 
     assert response.status_code == 400
     assert_nothing_published(db_session)
+
+
+@pytest.mark.parametrize(
+    ("extra_bytes", "expected_status"), [(-1, 201), (0, 201), (1, 413)]
+)
+def test_photo_size_limit_is_exact(
+    client, maya, recipe, monkeypatch, extra_bytes, expected_status
+):
+    monkeypatch.setattr(settings, "MAX_FILE_SIZE_MB", 1)
+    photo = PNG.ljust(1024 * 1024 + extra_bytes, b"\x00")
+
+    response = publish(
+        client, maya[1], recipe.meal_id, images=[("meal.png", photo, "image/png")]
+    )
+
+    assert response.status_code == expected_status
 
 
 def test_photo_over_the_size_limit_is_rejected(client, db_session, maya, recipe, monkeypatch):

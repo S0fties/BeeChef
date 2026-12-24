@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import {
   USERNAME_MAX_LENGTH,
   USERNAME_MIN_LENGTH,
+  PASSWORD_MIN_LENGTH,
 } from '../utils/accountRules.js'
 
 function SettingsPage() {
@@ -72,6 +73,10 @@ function SettingsPage() {
     e.preventDefault()
     setPasswordError('')
     setPasswordSuccess(false)
+    if (newPassword.length < PASSWORD_MIN_LENGTH) {
+      setPasswordError(`Password must be at least ${PASSWORD_MIN_LENGTH} characters long.`)
+      return
+    }
     setPasswordLoading(true)
 
     try {

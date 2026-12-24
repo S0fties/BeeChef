@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, mo
 # USER_NAME_MAX_LENGTH is the size of the users.user_name column.
 USER_NAME_MIN_LENGTH = 3
 USER_NAME_MAX_LENGTH = 30
+PASSWORD_MIN_LENGTH = 3
 # bcrypt only uses the first 72 bytes; a longer password would be cut without notice.
 PASSWORD_MAX_BYTES = 72
 
@@ -20,6 +21,8 @@ def validate_user_name(value: str) -> str:
 
 def validate_new_password(value: str) -> str:
     """Check a password that is being set (registration or a password change)."""
+    if len(value) < PASSWORD_MIN_LENGTH:
+        raise ValueError(f"Password must be at least {PASSWORD_MIN_LENGTH} characters long")
     if len(value.encode()) > PASSWORD_MAX_BYTES:
         raise ValueError("Password too long!")
     return value

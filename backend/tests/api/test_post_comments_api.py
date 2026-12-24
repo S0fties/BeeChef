@@ -89,6 +89,14 @@ def test_invalid_comments_are_refused(client, db_session, maya, omar, body):
     assert count_rows(db_session, MealPostComment) == 0
 
 
+@pytest.mark.parametrize("length", [1, 2, 299, 300])
+def test_comments_of_1_to_300_characters_are_saved(client, maya, omar, length):
+    response = comment(client, omar[1], maya[2].id, "x" * length)
+
+    assert response.status_code == 201
+    assert response.json()["body"] == "x" * length
+
+
 def test_longest_comment_with_line_breaks_and_emoji_is_kept(client, maya, omar):
     text = ("Harika 🍝\n" * 40)[:300].strip()
 

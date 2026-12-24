@@ -245,6 +245,27 @@ def test_deduction_with_incompatible_units_changes_nothing(client, db_session):
     assert db_session.get(Recipe, recipe.meal_id).status == RecipeStatus.SUGGESTED
 
 
+def test_deduction_with_a_missing_unit_changes_nothing(client, db_session):
+    user_id, headers = register_and_login(client, email="nounit@example.com")
+    household_id, items = _kitchen(db_session, user_id)
+    recipe = _suggestion(
+        db_session,
+        user_id,
+        household_id,
+        [
+            _ingredient(items["eggs"], "Eggs", 2, "piece"),  # fine on its own
+            _ingredient(items["flour"], "Flour", 200, None),  # stocked in kg
+        ],
+    )
+    before = _stock(db_session, household_id)
+
+    res = _approve(client, recipe, headers)
+
+    assert res.status_code == 409
+    assert "Choose a unit for 'Flour'" in res.json()["detail"]
+    assert _stock(db_session, household_id) == before
+    assert db_session.get(Recipe, recipe.meal_id).status == RecipeStatus.SUGGESTED
+
 def test_database_failure_during_approval_changes_nothing(client, db_session, monkeypatch):
     user_id, headers = register_and_login(client, email="dbfail@example.com")
     household_id, items = _kitchen(db_session, user_id)
@@ -394,3 +415,19 @@ def test_deciding_requires_login(client, db_session):
 
     assert client.post(f"/api/recipes/{recipe.meal_id}/approve").status_code == 401
     assert client.post(f"/api/recipes/{recipe.meal_id}/reject").status_code == 401
+
+
+def test_removing_a_cooked_recipe_from_history_keeps_the_inventory(client, db_session):
+    user_id, headers = register_and_login(client, email="history@example.com")
+    household_id, items = _kitchen(db_session, user_id)
+    recipe = _pancakes(db_session, user_id, household_id, items)
+    assert _approve(client, recipe, headers).status_code == 200
+    after_cooking = _stock(db_session, household_id)
+    history = [("only_mine", "true"), ("status", "approved")]
+    assert len(client.get("/api/recipes", params=history, headers=headers).json()) == 1
+
+    res = client.delete(f"/api/recipes/{recipe.meal_id}", headers=headers)
+
+    assert res.status_code == 204
+    assert client.get("/api/recipes", params=history, headers=headers).json() == []
+    assert _stock(db_session, household_id) == after_cooking

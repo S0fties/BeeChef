@@ -8,6 +8,7 @@ from app.models.household_member import HouseholdMember, HouseholdRole
 from app.models.invitation import Invitation, InvitationStatus
 from app.models.inventory_entry import InventoryEntry
 from app.models.item import Item, ItemType
+from app.models.shopping_list import ShoppingList, ShoppingListEntry
 from tests.helpers import (
     add_household,
     add_friendship,
@@ -348,6 +349,33 @@ def test_delete_household_cascades_to_memberships_and_inventory(client, db_sessi
     assert count_rows(db_session, InventoryEntry, InventoryEntry.household_id == survivor_id) == 1
     assert count_rows(db_session, Item) == 1
 
+
+def test_delete_household_removes_its_shopping_list(client, db_session):
+    owner_id, headers = register_and_login(client, email="owner@example.com")
+    household = add_household(db_session, owner_id, name="Doomed House")
+    item = Item(
+        id=23001,
+        name="Tomatoes",
+        item_type=ItemType.INGREDIENT,
+        category="VEGETABLE",
+        subcategory="FRUITING_VEGETABLES",
+        default_unit="g",
+    )
+    db_session.add(item)
+    db_session.commit()
+    added = client.post(
+        "/api/v1/shopping-list/entries",
+        params={"household_id": household.id},
+        json={"item_id": item.id},
+        headers=headers,
+    )
+    assert added.status_code == 201
+
+    response = client.delete(f"{HOUSEHOLDS_URL}/{household.id}", headers=headers)
+
+    assert response.status_code == 204
+    assert count_rows(db_session, ShoppingList) == 0
+    assert count_rows(db_session, ShoppingListEntry) == 0
 
 def test_member_cannot_delete_household(client, db_session):
     owner_id, _ = register_and_login(client, email="owner@example.com")
