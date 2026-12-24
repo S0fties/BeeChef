@@ -21,11 +21,9 @@ import {
   SOURCE_TONES,
   normalizeRecipe,
 } from '../../utils/recipeCard.js'
+import { RECIPE_PHOTO_ACCEPT, recipePhotoProblem } from '../../utils/recipePhoto.js'
 import RecipeActionBar from './RecipeActionBar.jsx'
 import RecipeDetailsContent from './RecipeDetailsContent.jsx'
-
-const ACCEPTED_PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
-const MAX_PHOTO_BYTES = 5 * 1024 * 1024
 
 function RecipeCard({
   recipe,
@@ -111,16 +109,10 @@ function RecipeCard({
     event.target.value = ''
     if (!file || !onUploadPhoto) return
 
-    if (file.type && !ACCEPTED_PHOTO_TYPES.has(file.type)) {
-      setLocalPhotoError('Unsupported file type. Upload a JPEG, PNG or WebP photo.')
-      return
-    }
-    if (file.size > MAX_PHOTO_BYTES) {
-      setLocalPhotoError('Photo exceeds the 5 MB limit.')
-      return
-    }
+    const problem = recipePhotoProblem(file)
+    setLocalPhotoError(problem)
+    if (problem) return
 
-    setLocalPhotoError('')
     setFailedCoverUrl(null)
     onUploadPhoto(file, recipe)
   }
@@ -244,7 +236,7 @@ function RecipeCard({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept={RECIPE_PHOTO_ACCEPT}
                   data-testid="recipe-photo-input"
                   onChange={handleFileChange}
                   className="sr-only"

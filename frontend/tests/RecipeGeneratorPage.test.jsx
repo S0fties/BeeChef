@@ -29,7 +29,7 @@ vi.mock('../src/hooks/useCatalogItems.js', () => ({
 }))
 
 vi.mock('../src/services/api', () => ({
-  api: { listHouseholdMembers: vi.fn() },
+  api: { listHouseholdMembers: vi.fn(), fetchImage: vi.fn() },
 }))
 
 vi.mock('../src/api/user_pp.js', () => ({
@@ -49,6 +49,8 @@ vi.mock('../src/api/recipes.js', async (importOriginal) => {
     createPersonalRecipe: vi.fn(),
     forkRecipe: vi.fn(),
     updateRecipe: vi.fn(),
+    uploadRecipePhoto: vi.fn(),
+    deleteRecipePhoto: vi.fn(),
     deleteRecipe: vi.fn(),
     addFavoriteMeal: vi.fn(),
     removeFavoriteMeal: vi.fn(),
@@ -814,6 +816,89 @@ describe('RecipeGeneratorPage', () => {
     ).toBeInTheDocument()
   })
 
+  it('shows a photo in "In progress" only on "Cook again" copies', async () => {
+    api.fetchImage.mockReturnValue(new Promise(() => {}))
+    const again = suggestion('55555555-5555-5555-5555-555555555555', 'Menemen', {
+      suggestion_group_id: null,
+      image_url: '/api/recipes/copy/photo?v=1',
+    })
+    recipesApi.fetchRecipes.mockResolvedValue([
+      again,
+      { ...BOWL, image_url: '/api/recipes/bowl/photo?v=1' },
+      PASTA,
+    ])
+    renderPage()
+    await screen.findByText('Chickpea Bowl')
+
+    expect(screen.getAllByTestId('recipe-cover-placeholder')).toHaveLength(1)
+    expect(api.fetchImage).toHaveBeenCalledTimes(1)
+    expect(api.fetchImage).toHaveBeenCalledWith(again.image_url)
+    expect(screen.queryByRole('button', { name: 'Add cover photo' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Chickpea Bowl' }))
+    expect(screen.queryByRole('group', { name: 'Photo' })).not.toBeInTheDocument()
+  })
+
+  it.each(['Recipe history', 'Favorites'])('edits a recipe and adds a photo in %s', async (tab) => {
+    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() })
+    const user = userEvent.setup()
+    api.fetchImage.mockResolvedValue(new Blob(['png']))
+    recipesApi.fetchFavoriteRecipes.mockResolvedValue([COOKED])
+    const withPhoto = { ...COOKED, image_url: '/api/recipes/x/photo?v=1' }
+    recipesApi.uploadRecipePhoto.mockRejectedValueOnce(new Error('Not suitable'))
+    recipesApi.uploadRecipePhoto.mockResolvedValue(withPhoto)
+    recipesApi.updateRecipe.mockResolvedValue({ ...withPhoto, title: 'Best Menemen' })
+    renderPage()
+    await screen.findByText('Chickpea Bowl')
+    await user.click(screen.getByRole('tab', { name: tab }))
+    await user.click(await screen.findByRole('button', { name: 'Edit Menemen' }))
+    expect(screen.queryByRole('img', { name: 'Menemen' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('recipe-cover-placeholder')).not.toBeInTheDocument()
+
+    const photo = new File(['png'], 'dish.png', { type: 'image/png' })
+    await user.upload(screen.getByLabelText('Recipe photo file'), photo)
+    expect(screen.getByAltText('Recipe photo preview')).toBeInTheDocument()
+    await user.clear(screen.getByLabelText('Title'))
+    await user.type(screen.getByLabelText('Title'), 'Best Menemen')
+
+    // A refused photo keeps the editor open and saves nothing.
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not suitable')
+    expect(recipesApi.updateRecipe).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByRole('img', { name: 'Best Menemen' })).toBeInTheDocument()
+    expect(recipesApi.uploadRecipePhoto).toHaveBeenLastCalledWith(COOKED.meal_id, photo)
+    expect(recipesApi.updateRecipe).toHaveBeenCalledWith(COOKED.meal_id, {
+      title: 'Best Menemen',
+      ingredients: COOKED.ingredients,
+    })
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
+  it('removes the photo of a cooked recipe in the editor', async () => {
+    const user = userEvent.setup()
+    api.fetchImage.mockReturnValue(new Promise(() => {}))
+    recipesApi.fetchRecipes.mockImplementation(async ({ statuses } = {}) =>
+      statuses?.includes('approved') ? [{ ...COOKED, image_url: '/api/recipes/x/photo?v=1' }] : [],
+    )
+    recipesApi.deleteRecipePhoto.mockResolvedValue(COOKED)
+    recipesApi.updateRecipe.mockResolvedValue(COOKED)
+    renderPage()
+    await user.click(screen.getByRole('tab', { name: 'Recipe history' }))
+    await user.click(await screen.findByRole('button', { name: 'Edit Menemen' }))
+    await user.click(screen.getByRole('button', { name: 'Remove photo' }))
+    expect(recipesApi.deleteRecipePhoto).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(recipesApi.updateRecipe).toHaveBeenCalled())
+    expect(recipesApi.deleteRecipePhoto).toHaveBeenCalledWith(COOKED.meal_id)
+    await waitFor(() =>
+      expect(screen.queryByTestId('recipe-cover-placeholder')).not.toBeInTheDocument(),
+    )
+  })
+
   it('keeps generating while the user is on another page and shows the result later', async () => {
     const user = userEvent.setup()
     let finish
@@ -842,9 +927,10 @@ describe('RecipeGeneratorPage', () => {
     expect(await screen.findByText('1 new recipe idea is ready.')).toBeInTheDocument()
 
     await user.click(screen.getByRole('link', { name: 'View' }))
-    expect(
-      await screen.findByText(/New ideas! Your previous suggestions were replaced./),
-    ).toBeInTheDocument()
+    // The page just shows the new suggestions, without a message about them.
+    expect(await screen.findByRole('tab', { name: 'In progress' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('Chickpea Bowl')).toBeInTheDocument()
+    expect(screen.queryByText(/approve the one you want/)).not.toBeInTheDocument()
     expect(screen.queryByText('1 new recipe idea is ready.')).not.toBeInTheDocument()
     expect(recipesApi.generateRecipe).toHaveBeenCalledTimes(1)
   })

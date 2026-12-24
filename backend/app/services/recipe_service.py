@@ -878,12 +878,8 @@ def update_recipe(
         else:
             recipe.household_id = None
 
-    changes_content = payload.ingredients is not None or payload.blocks is not None
-    if changes_content and recipe.status != RecipeStatus.SUGGESTED:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This recipe has already been decided, so its ingredients can no longer change.",
-        )
+    # A cooked recipe can be edited too: what it took from inventory is recorded in
+    # RecipeConsumption, so changing the recipe never changes stock or that record.
     if payload.ingredients is not None:
         _validate_recipe_ingredient_items(db, payload.ingredients)
         recipe.ingredients = [i.model_dump(mode="json") for i in payload.ingredients]
@@ -932,7 +928,8 @@ def fork_recipe(
     recipe_id: UUID,
     current_user: User,
 ) -> RecipeRead:
-    """Clone a public recipe's blocks and tags into a new editable recipe owned by current_user."""
+    """Clone an accessible recipe, with its cover photo, into a new editable recipe
+    owned by current_user ("Cook again")."""
     source = _get_accessible_recipe(db, recipe_id, current_user)
 
     forked = Recipe(
@@ -953,9 +950,23 @@ def fork_recipe(
         status=RecipeStatus.SUGGESTED,
     )
     db.add(forked)
+    db.flush()  # assigns forked.meal_id
+    source_image = db.get(RecipeImage, source.meal_id)
+    if source_image is not None:  # already moderated when it was uploaded
+        db.add(
+            RecipeImage(
+                recipe_id=forked.meal_id,
+                image_data=source_image.image_data,
+                mime_type=source_image.mime_type,
+                updated_at=datetime.now(timezone.utc),
+            )
+        )
     db.commit()
     db.refresh(forked)
-    return _to_recipe_read(forked, is_favorite=False)
+    image_urls = _recipe_image_urls(db, [forked.meal_id])
+    return _to_recipe_read(
+        forked, is_favorite=False, image_url=image_urls.get(forked.meal_id)
+    )
 
 
 def list_favorite_meals(db: Session, current_user: User) -> list[RecipeRead]:

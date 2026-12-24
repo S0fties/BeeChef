@@ -233,6 +233,21 @@ def test_moderation_rejects_unsafe_or_unavailable_service(client, db_session, ow
     assert count_rows(db_session, RecipeImage) == 0
 
 
+def test_cook_again_copies_the_cover_photo(client, db_session, owner):
+    user_id, headers = owner
+    recipe = add_recipe(db_session, user_id)
+    plain = client.post(f"/api/recipes/{recipe.meal_id}/fork", headers=headers).json()
+    assert plain["image_url"] is None
+
+    upload_photo(client, headers, recipe.meal_id, "dish.jpg", JPEG, "image/jpeg")
+    copy = client.post(f"/api/recipes/{recipe.meal_id}/fork", headers=headers).json()
+    assert copy["image_url"].startswith(f"/api/recipes/{copy['meal_id']}/photo?v=")
+
+    # The copy has its own photo: removing the original's leaves it in place.
+    client.delete(f"/api/recipes/{recipe.meal_id}/photo", headers=headers)
+    assert client.get(copy["image_url"], headers=headers).content == JPEG
+
+
 def test_missing_recipe_returns_404(client, owner):
     _, headers = owner
     missing_id = uuid.uuid4()

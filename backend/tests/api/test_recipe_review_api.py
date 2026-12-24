@@ -324,11 +324,12 @@ def test_edited_amounts_are_what_gets_deducted(client, db_session):
     assert stock[items["flour"]] == 0.5
 
 
-def test_ingredients_cannot_change_after_the_decision(client, db_session):
+def test_editing_a_cooked_recipe_does_not_touch_inventory(client, db_session):
     user_id, headers = register_and_login(client, email="frozen@example.com")
     household_id, items = _kitchen(db_session, user_id)
     recipe = _pancakes(db_session, user_id, household_id, items)
     _approve(client, recipe, headers)
+    stock_after_cooking = _stock(db_session, household_id)
 
     res = client.patch(
         f"/api/recipes/{recipe.meal_id}",
@@ -336,7 +337,13 @@ def test_ingredients_cannot_change_after_the_decision(client, db_session):
         json={"ingredients": [_ingredient(items["eggs"], "Eggs", 1, "piece")]},
     )
 
-    assert res.status_code == 409
+    assert res.status_code == 200
+    assert res.json()["status"] == "approved"
+    assert [i["quantity"] for i in res.json()["ingredients"]] == [1]
+    assert _stock(db_session, household_id) == stock_after_cooking
+    # Approving again still deducts nothing.
+    assert _approve(client, recipe, headers).json()["already_processed"] is True
+    assert _stock(db_session, household_id) == stock_after_cooking
 
 
 def test_edit_rejects_unknown_catalog_items(client, db_session):

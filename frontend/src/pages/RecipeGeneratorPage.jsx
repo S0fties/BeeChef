@@ -137,7 +137,7 @@ function RecipeGeneratorPage() {
   const [notice, setNotice] = useState(null) // { text, result? } after approve / reject / fork
   const [pendingIds, setPendingIds] = useState(() => new Set())
   const [photoErrors, setPhotoErrors] = useState({})
-  const [editingId, setEditingId] = useState(null) // recipe being edited before cooking
+  const [editingId, setEditingId] = useState(null) // recipe open in the RecipeEditor
   const [personalFormOpen, setPersonalFormOpen] = useState(false)
   const [personalEditingId, setPersonalEditingId] = useState(null)
 
@@ -258,19 +258,16 @@ function RecipeGeneratorPage() {
       setMealTypeError(true)
       return
     }
-    startGeneration(
-      {
-        household_id: householdId,
-        member_ids: selectedMemberIds,
-        diets,
-        meal_types: mealType === SURPRISE_MEAL ? [] : [mealType],
-        allow_missing_ingredients: allowMissing,
-        allow_missing_appliances: allowMissingAppliances,
-        servings,
-        max_prep_minutes: cookingTime ? Number(cookingTime) : null,
-      },
-      { replaced: hasOpenSuggestions },
-    )
+    startGeneration({
+      household_id: householdId,
+      member_ids: selectedMemberIds,
+      diets,
+      meal_types: mealType === SURPRISE_MEAL ? [] : [mealType],
+      allow_missing_ingredients: allowMissing,
+      allow_missing_appliances: allowMissingAppliances,
+      servings,
+      max_prep_minutes: cookingTime ? Number(cookingTime) : null,
+    })
   }
 
   // A generation finished (maybe while the user was on another page): its suggestions
@@ -293,14 +290,6 @@ function RecipeGeneratorPage() {
   }, [generation, markSeen])
 
   const generateError = generation?.error ?? ''
-  const generateInfo =
-    generation && !generation.error && generation.suggestions.length > 0
-      ? (generation.replaced
-          ? 'New ideas! Your previous suggestions were replaced. '
-          : 'Here are some meal ideas in “In progress”. ') +
-        'Open one to see the details, then approve the one you want to cook or reject ' +
-        'the ones you do not want.'
-      : ''
 
   const markPending = (key, on) =>
     setPendingIds((prev) => {
@@ -414,6 +403,16 @@ function RecipeGeneratorPage() {
       },
       'Could not delete recipe.',
     )
+
+  // Save the editor. The photo goes first: it is the part that can be refused (moderation),
+  // and then the editor stays open with the other changes still unsaved.
+  const handleSaveEdit = async (recipe, payload, photo) => {
+    const id = recipe.meal_id
+    if (photo) replaceInList(await uploadRecipePhoto(id, photo))
+    else if (photo === null) replaceInList(await deleteRecipePhoto(id))
+    replaceInList(await updateRecipe(id, payload))
+    setEditingId(null)
+  }
 
   const handleUploadPhoto = async (recipe, file) => {
     const id = recipe.meal_id
@@ -669,15 +668,6 @@ function RecipeGeneratorPage() {
                 </div>
               )}
 
-              {generateInfo && (
-                <div
-                  role="status"
-                  className="rounded-xl border border-[#dce4d5] bg-white px-3.5 py-2.5 text-xs font-medium text-[#253b2d]"
-                >
-                  {generateInfo}
-                </div>
-              )}
-
               <button
                 type="submit"
                 disabled={generating || noHousehold}
@@ -885,11 +875,16 @@ function RecipeGeneratorPage() {
               const canDecide =
                 pending && recipe.household_id != null && !recipe.is_personal
               const cooked = recipe.status === 'approved'
+              const inPersonalTab = viewMode === 'personal'
+              // "In progress" shows a photo only on "Cook again" copies, which, unlike
+              // AI suggestions, belong to no suggestion batch.
+              const hidePhoto = viewMode === 'progress' && recipe.suggestion_group_id != null
               const forking = pendingIds.has(`fork:${id}`)
               return (
                 <div key={id} className="space-y-2">
                   <RecipeCard
-                    recipe={toRecipeCardData(recipe)}
+                    recipe={toRecipeCardData(hidePhoto ? { ...recipe, image_url: null } : recipe)}
+                    hideEmptyCover={!inPersonalTab && (hidePhoto || !recipe.image_url)}
                     isFavorite={Boolean(recipe.is_favorite)}
                     favoritePending={pendingIds.has(`fav:${id}`)}
                     onToggleFavorite={() => handleToggleFavorite(recipe)}
@@ -899,23 +894,24 @@ function RecipeGeneratorPage() {
                     onApprove={canDecide ? () => handleApprove(recipe) : undefined}
                     onReject={canDecide ? () => handleReject(recipe) : undefined}
                     onEdit={
-                      isOwner && recipe.is_personal && viewMode === 'personal'
+                      isOwner && inPersonalTab
                         ? () => {
                             setPersonalEditingId(id)
                             setPersonalFormOpen(true)
                           }
-                        : isOwner && pending
+                        : isOwner
                           ? () => setEditingId(id)
                           : undefined
                     }
                     // A suggestion waiting for a decision is turned down with Reject
                     // (the AI then avoids it), so it gets no Remove button.
                     onDelete={isOwner && !canDecide ? () => handleDelete(recipe) : undefined}
+                    // Elsewhere the photo is changed in the editor.
                     onUploadPhoto={
-                      isOwner ? (file) => handleUploadPhoto(recipe, file) : undefined
+                      isOwner && inPersonalTab ? (file) => handleUploadPhoto(recipe, file) : undefined
                     }
                     onDeletePhoto={
-                      isOwner ? () => handleDeletePhoto(recipe) : undefined
+                      isOwner && inPersonalTab ? () => handleDeletePhoto(recipe) : undefined
                     }
                     photoUploading={pendingIds.has(`photo:${id}`)}
                     photoError={photoErrors[id] || ''}
@@ -934,14 +930,13 @@ function RecipeGeneratorPage() {
                         : []
                     }
                   />
-                  {editingId === id && !recipe.is_personal && (
+                  {editingId === id && !inPersonalTab && (
                     <RecipeEditor
                       recipe={recipe}
                       onCancel={() => setEditingId(null)}
-                      onSave={async (payload) => {
-                        replaceInList(await updateRecipe(id, payload))
-                        setEditingId(null)
-                      }}
+                      heading={viewMode === 'progress' ? undefined : 'Edit recipe'}
+                      withPhoto={viewMode !== 'progress'}
+                      onSave={(payload, photo) => handleSaveEdit(recipe, payload, photo)}
                     />
                   )}
                 </div>
