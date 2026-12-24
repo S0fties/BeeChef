@@ -177,5 +177,10 @@ Pushes to `main` automatically deploy via `.github/workflows/deploy.yml` once th
 * `SERVER_DEPLOY_PATH` *(optional, defaults to `/opt/beechef`)*
 * `SERVER_PORT` *(optional, defaults to `22`)*
 
+### 4. Client IP & Rate Limiting
+Login and registration are rate limited per visitor IP. `frontend/Caddyfile` accepts the `CF-Connecting-IP` header only from [Cloudflare's IP ranges](https://www.cloudflare.com/ips/) and passes the verified address to the backend.
+* If Cloudflare changes its ranges, update the `trusted_proxies` list and the server firewall.
+* If the site moves behind another proxy (e.g. Cloudflare Tunnel), add that proxy's address to `trusted_proxies`; otherwise all visitors share one limit.
+
 ### Live URL
 * **Production URL:** https://beechef.app

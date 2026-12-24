@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import settings
 from app.core.prompt_guard import sanitize_user_prompt
-from app.core.rate_limit import user_rate_limit
+from app.core.rate_limit import LOGIN_FAILURE_MAX_ATTEMPTS, user_rate_limit
 from app.db.session import get_db
 from app.main import app
 from app.schemas.recipe import RecipeGenerateRequest
@@ -74,46 +74,66 @@ def test_receipt_dir_is_outside_public_uploads_dir():
 # --- Rate Limiting ---
 
 
-def test_login_rate_limit_enforced_per_client_ip():
+@pytest.fixture
+def no_users_db():
+    """Run the app against a database without any users."""
+
     class _EmptySession:
         def scalar(self, *_args, **_kwargs):
             return None
 
-    def _override_db():
-        yield _EmptySession()
+    app.dependency_overrides[get_db] = lambda: _EmptySession()
+    yield
+    app.dependency_overrides.clear()
 
-    app.dependency_overrides[get_db] = _override_db
-    try:
-        client = TestClient(app)
-        payload = {"email": "nobody@example.com", "password": "wrongpassword"}
 
-        # First 15 requests from IP A hit auth logic (401)
-        for _ in range(15):
-            res = client.post(
-                "/api/v1/auth/login",
-                json=payload,
-                headers={"CF-Connecting-IP": "203.0.113.10"},
-            )
-            assert res.status_code == 401
+def _failed_login(ip, email, headers=None):
+    client = TestClient(app, client=(ip, 50000))
+    return client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "wrongpassword"},
+        headers=headers,
+    )
 
-        # 16th request from IP A is rate-limited (429) with Retry-After header
-        blocked = client.post(
-            "/api/v1/auth/login",
-            json=payload,
-            headers={"CF-Connecting-IP": "203.0.113.10"},
-        )
-        assert blocked.status_code == 429
-        assert "retry-after" in blocked.headers
 
-        # A different client IP behind Cloudflare is unaffected
-        other_ip = client.post(
-            "/api/v1/auth/login",
-            json=payload,
-            headers={"CF-Connecting-IP": "203.0.113.20"},
-        )
-        assert other_ip.status_code == 401
-    finally:
-        app.dependency_overrides.clear()
+def test_login_rate_limit_enforced_per_client_ip(no_users_db):
+    for i in range(15):
+        assert _failed_login("203.0.113.10", f"user{i}@example.com").status_code == 401
+
+    blocked = _failed_login("203.0.113.10", "another@example.com")
+    assert blocked.status_code == 429
+    assert "retry-after" in blocked.headers
+
+    # A different client IP is unaffected
+    assert _failed_login("203.0.113.20", "another@example.com").status_code == 401
+
+
+@pytest.mark.parametrize("header", ["CF-Connecting-IP", "X-Forwarded-For", "X-Real-IP"])
+def test_faked_ip_headers_do_not_bypass_the_login_limit(no_users_db, header):
+    statuses = [
+        _failed_login(
+            "203.0.113.10", f"user{i}@example.com", {header: f"198.51.100.{i}"}
+        ).status_code
+        for i in range(16)
+    ]
+    assert statuses == [401] * 15 + [429]
+
+
+def test_ipv6_addresses_of_one_network_share_a_limit(no_users_db):
+    for i in range(15):
+        assert _failed_login(f"2001:db8:1:1::{i + 1:x}", f"user{i}@example.com").status_code == 401
+
+    assert _failed_login("2001:db8:1:1:ffff::1", "another@example.com").status_code == 429
+    assert _failed_login("2001:db8:1:2::1", "another@example.com").status_code == 401
+
+
+def test_failed_logins_are_limited_per_account_across_ips(no_users_db):
+    for i in range(LOGIN_FAILURE_MAX_ATTEMPTS):
+        assert _failed_login(f"203.0.113.{i}", "victim@example.com").status_code == 401
+
+    # A new IP or another spelling of the email does not help
+    assert _failed_login("198.51.100.1", " Victim@Example.com ").status_code == 429
+    assert _failed_login("198.51.100.1", "someone-else@example.com").status_code == 401
 
 
 def test_user_rate_limit_isolates_users_sharing_same_ip():

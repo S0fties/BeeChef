@@ -338,3 +338,24 @@ def test_me_for_deleted_user_returns_401(client, db_session):
     response = client.get("/api/v1/auth/me", headers=auth_header(token))
 
     assert response.status_code == 401
+
+
+# ---------- failed login limit ----------
+
+def test_successful_login_resets_the_failed_login_limit(client):
+    register(client)
+
+    # More failures than allowed in total, but never too many in a row
+    for _ in range(2):
+        for _ in range(6):
+            assert login(client, password="wrong-password").status_code == 401
+        assert login(client).status_code == 200
+
+
+def test_correct_password_is_refused_while_the_account_is_limited(client):
+    register(client)
+
+    for _ in range(10):
+        assert login(client, password="wrong-password").status_code == 401
+
+    assert login(client).status_code == 429

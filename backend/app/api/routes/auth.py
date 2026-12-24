@@ -4,7 +4,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.core.rate_limit import rate_limit, user_rate_limit
+from app.core.rate_limit import (
+    clear_login_attempts,
+    count_login_attempt,
+    rate_limit,
+    user_rate_limit,
+)
 from app.core.security import (
     DUMMY_HASH,
     create_access_token,
@@ -56,7 +61,9 @@ def register(payload: UserCreate, db: Session = Depends(get_db)):
     dependencies=[Depends(rate_limit("auth_login", max_requests=15, window_seconds=60))],
 )
 def login(payload: UserLogin, db: Session = Depends(get_db)):
-    user = db.scalar(select(User).where(User.email == payload.email.strip().lower()))
+    email = payload.email.strip().lower()
+    count_login_attempt(email)
+    user = db.scalar(select(User).where(User.email == email))
 
     # Always run a bcrypt check so response time doesn't reveal whether the email exists
     password_ok = verify_password(
@@ -69,6 +76,7 @@ def login(payload: UserLogin, db: Session = Depends(get_db)):
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    clear_login_attempts(email)
     return Token(access_token=create_access_token(str(user.id)))
 
 

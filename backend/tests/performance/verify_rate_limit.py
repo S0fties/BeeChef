@@ -32,7 +32,8 @@ def main() -> int:
     for i in range(1, args.attempts + 1):
         resp = session.post(
             f"{base_url}/api/v1/auth/login",
-            json={"email": "ratelimit_probe@beechef.test", "password": "wrong-password"},
+            # A new email each time: failed logins are also limited per account.
+            json={"email": f"ratelimit_probe_{i}@beechef.test", "password": "wrong-password"},
             timeout=10,
         )
         retry_after = resp.headers.get("Retry-After")
