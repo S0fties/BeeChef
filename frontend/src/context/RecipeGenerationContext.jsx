@@ -10,7 +10,7 @@ import { RecipeGenerationContext } from './recipeGeneration.js'
 
 export function RecipeGenerationProvider({ children }) {
   const [running, setRunning] = useState(false)
-  // The last finished generation: { id, suggestions, error, replaced, seen }.
+  // The last finished generation: { id, suggestions, error, seen }.
   // "seen" turns true once the Recipe Generator page has shown it.
   const [result, setResult] = useState(null)
   // The options of the last request, so the form shows them again on return.
@@ -26,7 +26,7 @@ export function RecipeGenerationProvider({ children }) {
     }
   }, [])
 
-  const start = useCallback(async (payload, { replaced = false } = {}) => {
+  const start = useCallback(async (payload) => {
     if (runningRef.current) return // one generation at a time
     runningRef.current = true
     setRunning(true)
@@ -36,12 +36,11 @@ export function RecipeGenerationProvider({ children }) {
     try {
       const created = await generateRecipe(payload)
       const suggestions = Array.isArray(created) ? created : created ? [created] : []
-      outcome = { suggestions, error: '', replaced }
+      outcome = { suggestions, error: '' }
     } catch (err) {
       outcome = {
         suggestions: [],
         error: err?.message || 'Recipe generation is unavailable right now.',
-        replaced,
       }
     } finally {
       runningRef.current = false

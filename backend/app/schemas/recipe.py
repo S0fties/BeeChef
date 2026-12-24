@@ -105,7 +105,7 @@ class RecipeUpdate(BaseModel):
     required_appliances: list[str] | None = None
     household_id: int | None = None
     is_household_shared: bool | None = None
-    # Ingredient amounts can be edited before the recipe is approved (UC review A1).
+    # Editing a cooked recipe never changes inventory; only approving deducts stock.
     ingredients: list[RecipeIngredient] | None = Field(default=None, max_length=60)
     blocks: list[RecipeBlock] | None = Field(default=None, min_length=1)
     is_public: bool | None = None
